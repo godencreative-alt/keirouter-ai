@@ -56,6 +56,8 @@ type Meter struct {
 
 	hub   *usagehub.Hub
 	async *AsyncWriter
+
+	multipliers MultiplierSource
 }
 
 // SetHub installs a usage event hub. When set, the meter publishes an event
@@ -219,6 +221,7 @@ func (m *Meter) Record(ctx context.Context, ev Event) (int64, error) {
 		Provider: ev.Provider, Model: ev.Model, AccountID: ev.AccountID, Client: ev.Client,
 		Status: status, ErrorKind: ev.ErrorKind, UsageSource: usageSource,
 		PromptTokens: u.PromptTokens, CompletionTokens: u.CompletionTokens,
+		BilledTokens: billedTokens(u.PromptTokens+u.CompletionTokens, m.resolveMultiplier(ctx, ev.Provider, ev.Model)),
 		CachedTokens: u.CachedTokens, CacheWriteTokens: u.CacheWriteTokens,
 		ReasoningTokens: u.ReasoningTokens,
 		CostMicros:      cost.CostMicros, CostNanos: cost.CostNanos,
