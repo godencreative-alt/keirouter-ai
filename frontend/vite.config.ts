@@ -9,6 +9,7 @@ const BACKEND = "http://127.0.0.1:20180";
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   server: {
+    host: "127.0.0.1",
     port: 5180,
     proxy: {
       "/api": {
@@ -64,12 +65,11 @@ export default defineConfig({
       output: {
         // Split heavy, rarely-changing vendor libs into their own chunks so the
         // browser caches them across deploys and they load only with the pages
-        // that import them (recharts -> chart pages, @xyflow -> Chains).
+        // that import them (for example, recharts -> chart pages).
         manualChunks: {
           react: ["react", "react-dom", "react-router-dom"],
           query: ["@tanstack/react-query"],
           recharts: ["recharts"],
-          xyflow: ["@xyflow/react"],
         },
       },
     },

@@ -206,6 +206,7 @@ var providerModels = map[string][]ModelSpec{
 		m("@cf/moonshotai/kimi-k2.5", "Kimi K2.5"),
 		// GLM
 		m("@cf/zai-org/glm-4.7-flash", "GLM 4.7 Flash"),
+		m("@cf/zai-org/glm-5.3-flash", "GLM 5.3 Flash"),
 		// Qwen
 		m("@cf/qwen/qwq-32b", "QwQ 32B"),
 		m("@cf/qwen/qwen2.5-coder-32b-instruct", "Qwen 2.5 Coder 32B"),
@@ -258,16 +259,15 @@ var providerModels = map[string][]ModelSpec{
 	"antigravity": {
 		m("claude-opus-4-6-thinking", "Claude Opus 4.6 (Thinking)"),
 		m("claude-sonnet-4-6", "Claude Sonnet 4.6"),
+		m("gemini-3.7-flash-low", "Gemini 3.7 Flash (Low)"),
+		m("gemini-3.7-flash-medium", "Gemini 3.7 Flash (Medium)"),
+		m("gemini-3.7-flash-high", "Gemini 3.7 Flash (High)"),
 		m("gemini-3.5-flash-low", "Gemini 3.5 Flash (Low)"),
 		m("gemini-3.5-flash-medium", "Gemini 3.5 Flash (Medium)"),
 		m("gemini-3.5-flash-high", "Gemini 3.5 Flash (High)"),
 		m("gemini-3.1-pro-high", "Gemini 3.1 Pro (High)"),
 		m("gemini-3.1-pro-low", "Gemini 3.1 Pro (Low)"),
-		m("gemini-3-pro-preview", "Gemini3.1 Pro"),
 		m("gemini-3.1-flash-lite", "Gemini 3.1 Flash Lite"),
-		m("gemini-2.5-pro", "Gemini 2.5 Pro"),
-		m("gemini-2.5-flash", "Gemini 2.5 Flash"),
-		m("gemini-2.5-flash-lite", "Gemini 2.5 Flash Lite"),
 		m("gpt-oss-120b-medium", "GPT-OSS 120B (Medium)"),
 	},
 	"cursor": {
