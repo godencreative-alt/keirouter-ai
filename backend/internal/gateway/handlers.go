@@ -900,7 +900,11 @@ func (s *Server) filterAllowedTargets(ctx context.Context, keyID string, targets
 	// previous IsModelAllowed-per-target pattern caused.
 	var filtered []dispatch.Target
 	for _, t := range targets {
-		if modelMatchesAny(t.Model, allowed) {
+		// Match the fully-qualified "provider/model" id as well as the bare
+		// model name. Chain-scoped keys store provisioning-time ids that are
+		// always qualified (e.g. "custom-openai-goden-ai/glm-5.2"), while
+		// hand-written allow-lists commonly hold bare names or wildcards.
+		if modelMatchesAny(t.Provider+"/"+t.Model, allowed) || modelMatchesAny(t.Model, allowed) {
 			filtered = append(filtered, t)
 		}
 	}
