@@ -134,6 +134,7 @@ func Build(ctx context.Context, cfg config.Config, log *slog.Logger, version str
 	pricing := buildPricing()
 	modelPrices := buildModelPrices(ctx, db, log)
 	mtr := meter.New(db.Usage(), pricing, modelPrices)
+	mtr.SetMultiplierSource(db.Multipliers())
 	// Reprice deterministic legacy rows before serving analytics. Unknown or
 	// subscription-only models remain visibly unpriced instead of silently free.
 	if updated, backfillErr := mtr.BackfillUnpriced(ctx); backfillErr != nil {

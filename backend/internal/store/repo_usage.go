@@ -64,6 +64,7 @@ func (r *UsageRepo) RecordBatch(ctx context.Context, records []UsageRecord) erro
 
 const usageColumns = `id, request_id, tenant_id, project_id, api_key_id, provider, model, account_id, client,
 	status, error_kind, prompt_tokens, completion_tokens, cached_tokens, cache_write_tokens,
+	billed_tokens,
 	reasoning_tokens, usage_source, cost_micros, cost_nanos, input_cost_nanos, cached_cost_nanos,
 	cache_write_cost_nanos, output_cost_nanos, reasoning_cost_nanos, avoided_cost_nanos, saved_cost_nanos,
 	pricing_status, pricing_source, pricing_key, pricing_match_kind, pricing_source_url,
@@ -117,6 +118,7 @@ func usageArgs(u UsageRecord) []any {
 		u.ID, u.RequestID, u.TenantID, nullString(u.ProjectID), nullString(u.APIKeyID),
 		u.Provider, u.Model, nullString(u.AccountID), u.Client, u.Status, u.ErrorKind,
 		u.PromptTokens, u.CompletionTokens, u.CachedTokens, u.CacheWriteTokens,
+		u.BilledTokens,
 		u.ReasoningTokens, u.UsageSource, u.CostMicros, u.CostNanos,
 		u.InputCostNanos, u.CachedCostNanos, u.CacheWriteCostNanos, u.OutputCostNanos,
 		u.ReasoningCostNanos, u.AvoidedCostNanos, u.SavedCostNanos,
@@ -159,7 +161,7 @@ func (r *UsageRepo) SpendAndTokens(ctx context.Context, scope BudgetScope, scope
 	}
 
 	q := r.db.rebind(fmt.Sprintf(
-		`SELECT (COALESCE(SUM(CASE WHEN pricing_backfilled=0 THEN cost_nanos ELSE 0 END), 0) + 500) / 1000, COALESCE(SUM(prompt_tokens + completion_tokens), 0)
+		`SELECT (COALESCE(SUM(CASE WHEN pricing_backfilled=0 THEN cost_nanos ELSE 0 END), 0) + 500) / 1000, COALESCE(SUM(CASE WHEN billed_tokens > 0 THEN billed_tokens ELSE prompt_tokens + completion_tokens END), 0)
 		 FROM usage_records WHERE %s = ? AND created_at >= ?`,
 		column))
 	if err := r.db.sql.QueryRowContext(ctx, q, scopeID, formatTime(since)).Scan(&costMicros, &tokens); err != nil {
@@ -202,7 +204,7 @@ func (r *UsageRepo) SpendAndTokensBatch(ctx context.Context, scopes []SpendScope
 			query += " UNION ALL "
 		}
 		query += fmt.Sprintf(
-			"SELECT (COALESCE(SUM(CASE WHEN pricing_backfilled=0 THEN cost_nanos ELSE 0 END), 0) + 500) / 1000, COALESCE(SUM(prompt_tokens + completion_tokens), 0) FROM usage_records WHERE %s = ? AND created_at >= ?",
+			"SELECT (COALESCE(SUM(CASE WHEN pricing_backfilled=0 THEN cost_nanos ELSE 0 END), 0) + 500) / 1000, COALESCE(SUM(CASE WHEN billed_tokens > 0 THEN billed_tokens ELSE prompt_tokens + completion_tokens END), 0) FROM usage_records WHERE %s = ? AND created_at >= ?",
 			column)
 		args = append(args, s.ScopeID, formatTime(s.Since))
 	}

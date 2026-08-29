@@ -143,6 +143,7 @@ type UsageRecord struct {
 
 	PromptTokens     int
 	CompletionTokens int
+	BilledTokens     int
 	CachedTokens     int
 	CacheWriteTokens int
 	ReasoningTokens  int
