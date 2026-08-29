@@ -37,11 +37,11 @@ func (r *APIKeyRepo) CreateOnTx(ctx context.Context, tx *sql.Tx, k APIKey) error
 func (r *APIKeyRepo) insert(ctx context.Context, ex sqlExec, k APIKey) error {
 	q := r.db.rebind(`
 		INSERT INTO api_keys
-			(id, tenant_id, project_id, plan_id, name, key_hash, lookup_hash, display, scopes, disabled, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+			(id, tenant_id, project_id, plan_id, name, key_hash, lookup_hash, display, scopes, disabled, expires_at, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 	_, err := ex.ExecContext(ctx, q,
 		k.ID, k.TenantID, nullString(k.ProjectID), k.PlanID, k.Name, k.KeyHash, k.LookupHash,
-		k.Display, k.Scopes, boolToInt(k.Disabled), formatTime(k.CreatedAt))
+		k.Display, k.Scopes, boolToInt(k.Disabled), nullTime(k.ExpiresAt), formatTime(k.CreatedAt))
 	if err != nil {
 		return fmt.Errorf("store: create api key: %w", err)
 	}
@@ -52,7 +52,7 @@ func (r *APIKeyRepo) insert(ctx context.Context, ex sqlExec, k APIKey) error {
 // caller still verifies the argon2 hash against the presented plaintext.
 func (r *APIKeyRepo) FindByLookup(ctx context.Context, lookup string) (APIKey, error) {
 	q := r.db.rebind(`
-		SELECT id, tenant_id, project_id, plan_id, name, key_hash, lookup_hash, display, scopes, disabled, last_used_at, created_at
+		SELECT id, tenant_id, project_id, plan_id, name, key_hash, lookup_hash, display, scopes, disabled, last_used_at, expires_at, created_at
 		FROM api_keys WHERE lookup_hash = ?`)
 	return r.scanOne(r.db.sql.QueryRowContext(ctx, q, lookup))
 }
@@ -60,7 +60,7 @@ func (r *APIKeyRepo) FindByLookup(ctx context.Context, lookup string) (APIKey, e
 // Get returns a single API key by id.
 func (r *APIKeyRepo) Get(ctx context.Context, id string) (APIKey, error) {
 	q := r.db.rebind(`
-		SELECT id, tenant_id, project_id, plan_id, name, key_hash, lookup_hash, display, scopes, disabled, last_used_at, created_at
+		SELECT id, tenant_id, project_id, plan_id, name, key_hash, lookup_hash, display, scopes, disabled, last_used_at, expires_at, created_at
 		FROM api_keys WHERE id = ?`)
 	return r.scanOne(r.db.sql.QueryRowContext(ctx, q, id))
 }
@@ -68,7 +68,7 @@ func (r *APIKeyRepo) Get(ctx context.Context, id string) (APIKey, error) {
 // List returns all keys for a tenant, newest first.
 func (r *APIKeyRepo) List(ctx context.Context, tenantID string) ([]APIKey, error) {
 	q := r.db.rebind(`
-		SELECT id, tenant_id, project_id, plan_id, name, key_hash, lookup_hash, display, scopes, disabled, last_used_at, created_at
+		SELECT id, tenant_id, project_id, plan_id, name, key_hash, lookup_hash, display, scopes, disabled, last_used_at, expires_at, created_at
 		FROM api_keys WHERE tenant_id = ? ORDER BY created_at DESC`)
 	rows, err := r.db.sql.QueryContext(ctx, q, tenantID)
 	if err != nil {
@@ -114,11 +114,12 @@ func (r *APIKeyRepo) scanOne(row *sql.Row) (APIKey, error) {
 		projectID  sql.NullString
 		planID     sql.NullString
 		lastUsed   sql.NullString
+		expiresRaw sql.NullString
 		disabled   int
 		createdRaw string
 	)
 	err := row.Scan(&k.ID, &k.TenantID, &projectID, &planID, &k.Name, &k.KeyHash, &k.LookupHash,
-		&k.Display, &k.Scopes, &disabled, &lastUsed, &createdRaw)
+		&k.Display, &k.Scopes, &disabled, &lastUsed, &expiresRaw, &createdRaw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return APIKey{}, ErrNotFound
 	}
@@ -133,6 +134,10 @@ func (r *APIKeyRepo) scanOne(row *sql.Row) (APIKey, error) {
 		t := parseTime(lastUsed.String)
 		k.LastUsedAt = &t
 	}
+	if expiresRaw.Valid {
+		t := parseTime(expiresRaw.String)
+		k.ExpiresAt = &t
+	}
 	return k, nil
 }
 
@@ -142,11 +147,12 @@ func (r *APIKeyRepo) scanRows(rows *sql.Rows) (APIKey, error) {
 		projectID  sql.NullString
 		planID     sql.NullString
 		lastUsed   sql.NullString
+		expiresRaw sql.NullString
 		disabled   int
 		createdRaw string
 	)
 	err := rows.Scan(&k.ID, &k.TenantID, &projectID, &planID, &k.Name, &k.KeyHash, &k.LookupHash,
-		&k.Display, &k.Scopes, &disabled, &lastUsed, &createdRaw)
+		&k.Display, &k.Scopes, &disabled, &lastUsed, &expiresRaw, &createdRaw)
 	if err != nil {
 		return APIKey{}, fmt.Errorf("store: scan api key: %w", err)
 	}
@@ -157,6 +163,10 @@ func (r *APIKeyRepo) scanRows(rows *sql.Rows) (APIKey, error) {
 	if lastUsed.Valid {
 		t := parseTime(lastUsed.String)
 		k.LastUsedAt = &t
+	}
+	if expiresRaw.Valid {
+		t := parseTime(expiresRaw.String)
+		k.ExpiresAt = &t
 	}
 	return k, nil
 }

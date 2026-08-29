@@ -59,6 +59,11 @@ type ServerConfig struct {
 	// exhaustion. Zero or negative means unlimited (not recommended for
 	// high-traffic deployments). Default: 100.
 	MaxConcurrentRequests int `koanf:"max_concurrent_requests"`
+	// PublicBaseURL is the externally reachable base URL of this gateway
+	// (e.g. "https://api.example.com"). When set, the provisioning API returns
+	// it to the storefront so the buyer knows which endpoint to call. Empty
+	// omits base_url from provisioning responses.
+	PublicBaseURL string `koanf:"public_base_url"`
 }
 
 // DatabaseConfig selects and configures the persistence backend.
@@ -96,6 +101,11 @@ type SecurityConfig struct {
 	// non-http(s) schemes remain blocked. Intended for self-hosted/LAN setups
 	// pointing at on-network LLM endpoints. Default false.
 	AllowPrivateBaseURL bool `koanf:"allow_private_base_url"`
+	// ProvisionToken authorizes the machine-to-machine provisioning API
+	// (POST /provision/keys and friends) used by a reseller storefront to mint
+	// buyer keys. Empty disables the provisioning routes entirely, so the
+	// surface never exists unless deliberately configured.
+	ProvisionToken string `koanf:"provision_token"`
 	// TrustForwardedHeaders lets the dashboard session-cookie Secure attribute be
 	// driven by X-Forwarded-Proto / RFC 7239 Forwarded headers, which is how a
 	// TLS-terminating reverse proxy (nginx/Caddy/Traefik), Tailscale Funnel, or

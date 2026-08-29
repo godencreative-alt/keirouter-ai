@@ -265,6 +265,10 @@ func (s *Server) routes() chi.Router {
 		})
 	}
 
+	// Storefront provisioning is authenticated independently from the dashboard
+	// session and remains outside the dashboard/API middleware groups.
+	r.Route("/provision", s.mountProvision)
+
 	// OpenAI-compatible API surface (authenticated).
 	r.Group(func(r chi.Router) {
 		// Cap concurrent in-flight requests to prevent resource exhaustion

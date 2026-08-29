@@ -1,11 +1,35 @@
 package identity
 
 import (
+	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mydisha/keirouter/backend/internal/crypto"
+	"github.com/mydisha/keirouter/backend/internal/config"
+	"github.com/mydisha/keirouter/backend/internal/store"
 )
+
+func TestAuthenticateRejectsExpiredKeyAndAllowsUnexpiredKey(t *testing.T) {
+	ctx := context.Background()
+	db, err := store.Open(ctx, config.DatabaseConfig{Driver: "sqlite", DSN: ":memory:"}, t.TempDir())
+	if err != nil { t.Fatal(err) }
+	t.Cleanup(func() { _ = db.Close() })
+	if err := db.Migrate(ctx); err != nil { t.Fatal(err) }
+	if err := db.Tenants().EnsureDefault(ctx); err != nil { t.Fatal(err) }
+	s := New(db.APIKeys())
+	for _, tc := range []struct{ name string; expiry time.Time; want bool }{
+		{"expired", time.Now().Add(-time.Minute), false},
+		{"unexpired", time.Now().Add(time.Minute), true},
+	} {
+		issued, err := s.Generate(store.DefaultTenantID, "", tc.name); if err != nil { t.Fatal(err) }
+		issued.Record.ExpiresAt = &tc.expiry
+		if err := db.APIKeys().Create(ctx, issued.Record); err != nil { t.Fatal(err) }
+		_, err = s.Authenticate(ctx, issued.Plaintext)
+		if (err == nil) != tc.want { t.Fatalf("%s: authenticate error=%v, want success=%v", tc.name, err, tc.want) }
+	}
+}
 
 func TestGenerateProducesVerifiableKey(t *testing.T) {
 	// Generate does not touch the store, so a nil repo is fine here.

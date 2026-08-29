@@ -117,8 +117,8 @@ func (s *Service) Authenticate(ctx context.Context, plaintext string) (store.API
 	if ent, ok := s.authCache[lookup]; ok && time.Now().Before(ent.expires) {
 		rec := ent.record
 		s.authMu.RUnlock()
-		// Verify the key hasn't been disabled since caching.
-		if rec.Disabled {
+		// Verify the key hasn't been disabled or expired since caching.
+		if rec.Disabled || expired(rec, time.Now()) {
 			s.invalidateAuthCache(lookup)
 			return store.APIKey{}, ErrUnauthorized
 		}
@@ -134,7 +134,7 @@ func (s *Service) Authenticate(ctx context.Context, plaintext string) (store.API
 		}
 		return store.APIKey{}, err
 	}
-	if rec.Disabled {
+	if rec.Disabled || expired(rec, time.Now()) {
 		return store.APIKey{}, ErrUnauthorized
 	}
 
@@ -155,6 +155,10 @@ func (s *Service) Authenticate(ctx context.Context, plaintext string) (store.API
 		_ = s.keys.TouchLastUsed(touchCtx, rec.ID, time.Now())
 	}()
 	return rec, nil
+}
+
+func expired(rec store.APIKey, now time.Time) bool {
+	return rec.ExpiresAt != nil && !now.Before(*rec.ExpiresAt)
 }
 
 // cacheAuthResult stores a successful auth result in the cache.
