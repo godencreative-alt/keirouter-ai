@@ -33,6 +33,7 @@ type APIKey struct {
 	Scopes     string
 	Disabled   bool
 	LastUsedAt *time.Time
+	ExpiresAt  *time.Time
 	CreatedAt  time.Time
 }
 

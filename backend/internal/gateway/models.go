@@ -93,7 +93,29 @@ func (s *Server) handleListModels(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	data = s.filterModelsForKey(r.Context(), key, data)
 	writeJSON(w, http.StatusOK, map[string]any{"object": "list", "data": data})
+}
+
+// filterModelsForKey restricts a discovery listing to the models a scoped key
+// may actually call. A key with no api_key_model_access rows (admin/legacy) is
+// unrestricted and the listing passes through unchanged, mirroring the
+// request-path enforcement in filterAllowedTargets/modelMatchesAny.
+func (s *Server) filterModelsForKey(ctx context.Context, key store.APIKey, data []modelEntry) []modelEntry {
+	if key.ID == "" || s.identity == nil {
+		return data
+	}
+	allowed, err := s.identity.Keys().GetAllowedModels(ctx, key.ID)
+	if err != nil || len(allowed) == 0 {
+		return data
+	}
+	out := make([]modelEntry, 0, len(allowed))
+	for _, e := range data {
+		if modelMatchesAny(e.ID, allowed) {
+			out = append(out, e)
+		}
+	}
+	return out
 }
 
 // handleListModelsByKind serves GET /v1/models/{kind}: it lists every model of

@@ -86,12 +86,16 @@ func TestAPIKeyRepo_CRUD(t *testing.T) {
 		Display:    "kr_AbC1…7xQ2",
 		CreatedAt:  time.Now(),
 	}
+	expires := time.Now().Add(time.Hour).UTC().Truncate(time.Second)
+	k.ExpiresAt = &expires
 	require.NoError(t, db.APIKeys().Create(ctx, k))
 
 	got, err := db.APIKeys().FindByLookup(ctx, "abc123")
 	require.NoError(t, err)
 	require.Equal(t, "key1", got.ID)
 	require.Equal(t, "laptop", got.Name)
+	require.NotNil(t, got.ExpiresAt)
+	require.WithinDuration(t, expires, *got.ExpiresAt, time.Second)
 	require.False(t, got.Disabled)
 
 	_, err = db.APIKeys().FindByLookup(ctx, "missing")
