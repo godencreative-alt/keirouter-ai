@@ -140,7 +140,7 @@ func (s *Server) provisionCreateKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if chain != nil {
-		models := []string{chain.Name}
+		models := make([]string, 0, len(chain.Steps))
 		for _, step := range chain.Steps {
 			models = append(models, step.Provider+"/"+step.Model)
 		}

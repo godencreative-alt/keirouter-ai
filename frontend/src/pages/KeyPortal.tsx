@@ -8,7 +8,7 @@ import {
 import { fetchKeyUsage, fetchKeyUsageById, APIError, type KeyUsageData, type PortalRecentRequest } from "../lib/api";
 import { useBranding } from "../contexts/BrandingContext";
 import {
-  AlertTriangle, CheckCircle2, Activity, ArrowDownRight, ArrowUpRight, DollarSign,
+  AlertTriangle, Activity, ArrowDownRight, ArrowUpRight, DollarSign,
   LogOut, Layers, Key, Zap, Send, ChevronDown, Radio, TrendingUp, Coins, Calendar,
   Trophy, Infinity as InfinityIcon, Clock, ChevronLeft, ChevronRight,
 } from "lucide-react";
@@ -39,6 +39,7 @@ export function KeyPortalPage() {
   const [testResponse, setTestResponse] = useState<any>(null);
   const [isTesting, setIsTesting] = useState(false);
   const [days, setDays] = useState(30);
+  const [portalTab, setPortalTab] = useState<"models" | "docs">("models");
 
   const authValue = activeId || activeKey;
   const isIdMode = !!activeId;
@@ -47,7 +48,8 @@ export function KeyPortalPage() {
     e.preventDefault();
     const val = apiKeyInput.trim();
     if (val) {
-      if (val.startsWith("sk-")) setParams({ key: val });
+      // Keys are sk-* or kr_*; anything else is treated as a portal ID.
+      if (val.startsWith("sk-") || val.startsWith("kr_")) setParams({ key: val });
       else setParams({ id: val });
     }
   };
@@ -66,8 +68,9 @@ export function KeyPortalPage() {
   });
 
   useEffect(() => {
-    if (data?.allowed_models?.length && !selectedModel) {
-      setSelectedModel(data.allowed_models[0]);
+    if (!selectedModel) {
+      const first = data?.buyer_models?.[0]?.id ?? data?.allowed_models?.[0];
+      if (first) setSelectedModel(first);
     }
   }, [data]);
 
@@ -184,27 +187,30 @@ export function KeyPortalPage() {
         {/* ── Model breakdown ────────────────────────────────────────── */}
         {d.models && d.models.length > 0 && <ModelSection models={d.models} />}
 
-        {/* ── Authorized routes ──────────────────────────────────────── */}
+        {/* ── Available models + docs ────────────────────────────────── */}
         {d.allowed_models && d.allowed_models.length > 0 && (
           <section className="space-y-4">
-            <SectionTitle title="Authorized Routes" icon={<Key size={17} />} count={d.allowed_models.length} />
-            <Card className="p-6 md:p-7">
-              <div className="flex flex-wrap gap-2.5">
-                {d.allowed_models.map((m) => (
-                  <div key={m} className="flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--bg-subtle)]/60 px-3.5 py-1.5 text-sm text-[var(--text)] transition-colors hover:bg-[var(--bg-subtle)]">
-                    <CheckCircle2 size={15} className="text-accent-500" />
-                    <span className="font-mono text-[13px] tracking-tight">{m}</span>
-                  </div>
-                ))}
+            <div className="flex flex-wrap items-center gap-3">
+              <SectionTitle title={portalTab === "models" ? "Available Models" : "Dokumentasi"} icon={<Key size={17} />} count={portalTab === "models" ? (d.buyer_models?.length ?? d.allowed_models.length) : undefined} />
+              <div className="flex items-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--bg-elevated)] p-1">
+                <button type="button" onClick={() => setPortalTab("models")}
+                  className={portalTab === "models" ? "rounded-lg px-3 py-1.5 text-xs font-semibold bg-[var(--bg)] text-accent-500 shadow-sm" : "rounded-lg px-3 py-1.5 text-xs font-semibold text-[var(--text-muted)]"}>Available Models</button>
+                <button type="button" onClick={() => setPortalTab("docs")}
+                  className={portalTab === "docs" ? "rounded-lg px-3 py-1.5 text-xs font-semibold bg-[var(--bg)] text-accent-500 shadow-sm" : "rounded-lg px-3 py-1.5 text-xs font-semibold text-[var(--text-muted)]"}>Dokumentasi</button>
               </div>
-            </Card>
+            </div>
+            {portalTab === "models" ? (
+              <AvailableModelsTable d={d} />
+            ) : (
+              <PortalDocs d={d} apiKey={activeKey} />
+            )}
           </section>
         )}
 
         {/* ── Playground (only when authed with a live key) ──────────── */}
         {!isIdMode && activeKey && d.allowed_models && d.allowed_models.length > 0 && (
           <PlaygroundSection
-            allowedModels={d.allowed_models}
+            allowedModels={d.buyer_models && d.buyer_models.length > 0 ? d.buyer_models.map((m) => m.id) : d.allowed_models}
             activeKey={activeKey}
             selectedModel={selectedModel}
             setSelectedModel={setSelectedModel}
@@ -1067,4 +1073,94 @@ function formatDateTime(iso: string): string {
   if (Number.isNaN(t.getTime())) return "—";
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())} ${pad(t.getHours())}:${pad(t.getMinutes())}`;
+}
+
+// ── Available models table (token-docs parity) ───────────────────────────
+function AvailableModelsTable({ d }: { d: KeyUsageData }) {
+  const rows = useMemo(() => {
+    if (d.buyer_models && d.buyer_models.length > 0) {
+      return d.buyer_models.map((m) => ({
+        id: m.id,
+        multiplier: m.multiplier > 0 ? m.multiplier : 1,
+        caps: m.capabilities,
+      }));
+    }
+    // Fallback for unrestricted/admin keys: raw list, no metadata.
+    return (d.allowed_models ?? []).map((m) => ({ id: m, multiplier: 1, caps: undefined }));
+  }, [d]);
+
+  return (
+    <Card className="overflow-hidden p-0">
+      <div className="overflow-x-auto">
+        <table className="w-full text-left text-sm">
+          <thead>
+            <tr className="border-b border-[var(--border)] bg-[var(--bg-subtle)]/60 text-[var(--text-muted)]">
+              <th className="px-5 py-3 font-semibold">Model</th>
+              <th className="px-5 py-3 font-semibold">Capability</th>
+              <th className="px-5 py-3 font-semibold hidden sm:table-cell">Context</th>
+              <th className="px-5 py-3 font-semibold">Multiplier</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-[var(--border)]">
+            {rows.map((r) => (
+              <tr key={r.id} className="text-[var(--text)]">
+                <td className="px-5 py-3 font-mono text-[13px] tracking-tight">{r.id}</td>
+                <td className="px-5 py-3">
+                  <div className="flex items-center gap-1.5">
+                    <span className="rounded-md bg-accent-500 px-1.5 py-0.5 text-[10px] font-bold text-white">T</span>
+                    {r.caps?.vision && <span className="rounded-md bg-purple-600 px-1.5 py-0.5 text-[10px] font-bold text-white">V</span>}
+                    {r.caps?.tools && <span className="rounded-md bg-emerald-600 px-1.5 py-0.5 text-[10px] font-bold text-white">F</span>}
+                    {r.caps?.reasoning && <span className="rounded-md bg-amber-600 px-1.5 py-0.5 text-[10px] font-bold text-white">R</span>}
+                  </div>
+                </td>
+                <td className="px-5 py-3 hidden sm:table-cell text-[var(--text-muted)]">
+                  {r.caps?.context_window ? r.caps.context_window.toLocaleString("id-ID") + " tokens" : "-"}
+                </td>
+                <td className="px-5 py-3">
+                  <Badge tone={r.multiplier > 1 ? "warning" : "neutral"}>{r.multiplier}x</Badge>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </Card>
+  );
+}
+
+// ── Docs tab (token-docs parity, scoped to this deployment) ──────────────
+function PortalDocs({ d, apiKey }: { d: KeyUsageData; apiKey: string }) {
+  const baseUrl = window.location.origin;
+  const firstModel = d.buyer_models?.[0]?.id ?? d.allowed_models?.[0] ?? "MODEL";
+  const displayKey = apiKey || "***";
+  const curlCmd = `curl ${baseUrl}/v1/chat/completions \\
+  -H "Authorization: Bearer ${displayKey}" \\
+  -H "Content-Type: application/json" \\
+  -d '{"model":"${firstModel}","messages":[{"role":"user","content":"Halo"}]}'`;
+
+  return (
+    <div className="space-y-4">
+      <Card className="p-6 md:p-7 space-y-3">
+        <h3 className="text-base font-semibold text-[var(--text)]">OpenAI-compatible API</h3>
+        <p className="text-sm text-[var(--text-muted)]">
+          Base URL <code className="rounded bg-[var(--bg-subtle)] px-1.5 py-0.5 text-xs">{baseUrl}/v1</code> ·
+          gunakan API key sebagai Bearer token. Pemakaian ditagih (prompt + completion) × multiplier.
+        </p>
+        <pre className="overflow-x-auto rounded-xl bg-[var(--bg)] p-4 text-xs text-[var(--text)] ring-1 ring-[var(--border)]"><code>{curlCmd}</code></pre>
+      </Card>
+      <Card className="p-6 md:p-7 space-y-2">
+        <h3 className="text-base font-semibold text-[var(--text)]">Model Multiplier</h3>
+        <p className="text-sm text-[var(--text-muted)]">
+          Multiplier mengalikan konsumsi token per model. Model 1x dihitung 1:1 terhadap kuota;
+          model 1.3x memotong 1.300 token per 1.000 token upstream. Angka multiplier ada di tab Available Models.
+        </p>
+      </Card>
+      <Card className="p-6 md:p-7 space-y-2">
+        <h3 className="text-base font-semibold text-[var(--text)]">Kode error</h3>
+        <p className="text-sm text-[var(--text-muted)]">
+          400 payload/model · 401 key tidak valid · 402 kuota habis · 403 expired/suspended/revoked · 429 RPM · 502 upstream gagal
+        </p>
+      </Card>
+    </div>
+  );
 }
