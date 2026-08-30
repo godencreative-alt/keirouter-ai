@@ -3330,7 +3330,10 @@ func (s *Server) adminListMultipliers(w http.ResponseWriter, r *http.Request) {
  rows, err := s.db.Multipliers().List(r.Context())
  if err != nil { writeError(w, http.StatusInternalServerError, sanitizeError(s.log, err, "internal server error")); return }
  out := make([]map[string]any, 0, len(rows))
- for _, m := range rows { out = append(out, map[string]any{"provider":m.Provider,"model":m.Model,"multiplier_micros":m.MultiplierMicros,"multiplier":float64(m.MultiplierMicros)/1_000_000.0,"updated_at":m.UpdatedAt}) }
+ for _, m := range rows {
+   caps, _ := capabilityPayload(m.Provider, m.Model, "")
+   out = append(out, map[string]any{"provider":m.Provider,"model":m.Model,"multiplier_micros":m.MultiplierMicros,"multiplier":float64(m.MultiplierMicros)/1_000_000.0,"updated_at":m.UpdatedAt,"capabilities":caps})
+ }
  writeJSON(w, http.StatusOK, map[string]any{"multipliers":out})
 }
 
