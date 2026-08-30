@@ -14,6 +14,7 @@ export const routeLoaders = {
   "/keys": () => named(import("./pages/Keys"), "KeysPage"),
   "/key-detail": () => named(import("./pages/KeyDetail"), "KeyDetailPage"),
   "/plans": () => named(import("./pages/Plans"), "PlansPage"),
+  "/multipliers": () => named(import("./pages/Multipliers"), "MultipliersPage"),
   "/settings": () => named(import("./pages/Settings"), "SettingsPage"),
   "/endpoints": () => named(import("./pages/Endpoints"), "EndpointsPage"),
   "/usage": () => named(import("./pages/Usage"), "UsagePage"),
