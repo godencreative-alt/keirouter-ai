@@ -14,6 +14,7 @@ const ChainsPage = lazy(routeLoaders["/chains"]);
 const ChainEditorPage = lazy(routeLoaders["/chain-editor"]);
 const KeysPage = lazy(routeLoaders["/keys"]);
 const PlansPage = lazy(routeLoaders["/plans"]);
+const MultipliersPage = lazy(routeLoaders["/multipliers"]);
 const SettingsPage = lazy(routeLoaders["/settings"]);
 const EndpointsPage = lazy(routeLoaders["/endpoints"]);
 const UsagePage = lazy(routeLoaders["/usage"]);
@@ -79,6 +80,7 @@ export function App() {
                 <Route path="provider-health" element={<ProviderHealthPage />} />
                 <Route path="provider-health/:provider" element={<ProviderHealthPage />} />
                 <Route path="plans" element={<PlansPage />} />
+                <Route path="multipliers" element={<MultipliersPage />} />
                 <Route path="budgets" element={<PlansPage />} />
                 <Route path="system" element={<SystemPage />} />
                 <Route path="settings" element={<SettingsPage />} />

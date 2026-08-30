@@ -1201,6 +1201,14 @@ export async function fetchKeyUsageById(id: string, days?: number): Promise<KeyU
   return resp.json();
 }
 
+export interface ModelMultiplier {
+  provider: string;
+  model: string;
+  multiplier_micros: number;
+  multiplier: number;
+  updated_at?: string;
+}
+
 export const api = {
   // Auth (no session required for status/login/logout).
   authStatus: () => request<AuthStatus>("GET", "/auth/status"),
@@ -1254,6 +1262,12 @@ export const api = {
 
 
   listPlans: () => request<{ plans: Plan[] }>("GET", "/plans"),
+
+  listMultipliers: () => request<{ multipliers: ModelMultiplier[] }>("GET", "/multipliers"),
+  upsertMultiplier: (input: { provider: string; model: string; multiplier: number }) =>
+    request<ModelMultiplier>("PUT", "/multipliers", input),
+  deleteMultiplier: (provider: string, model: string) =>
+    request<{ deleted: boolean }>("DELETE", `/multipliers?provider=${encodeURIComponent(provider)}&model=${encodeURIComponent(model)}`),
   createPlan: (input: {
     name: string;
     description?: string;

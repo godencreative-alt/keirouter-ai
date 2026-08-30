@@ -81,6 +81,7 @@ const navGroups: NavGroup[] = [
     items: [
       { to: "/usage", label: "Usage", icon: BarChart3, preload: "/usage" },
       { to: "/plans", label: "Plans", icon: Wallet, preload: "/plans" },
+      { to: "/multipliers", label: "Multipliers", icon: Wallet, preload: "/multipliers" },
       { to: "/quota", label: "Quota Tracker", icon: Clock, preload: "/quota" },
       { to: "/system", label: "System", icon: Activity, preload: "/system" },
       { to: "/settings", label: "Settings", icon: Settings, preload: "/settings" },
@@ -105,6 +106,7 @@ const TITLE_BY_PATH: Record<string, string> = {
   "/proxy-pools": "Proxy Pools",
   "/usage": "Usage",
   "/plans": "Plans",
+  "/multipliers": "Multipliers",
   "/budgets": "Plans",
   "/quota": "Quota Tracker",
   "/settings": "Settings",

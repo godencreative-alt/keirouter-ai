@@ -64,6 +64,10 @@ func (s *Server) mountAdmin(r chi.Router) {
 	r.Delete("/plans/{id}", s.adminDeletePlan)
 	r.Get("/plans/{id}/keys", s.adminListPlanKeys)
 
+	r.Get("/multipliers", s.adminListMultipliers)
+	r.Put("/multipliers", s.adminUpsertMultiplier)
+	r.Delete("/multipliers", s.adminDeleteMultiplier)
+
 	r.Get("/budgets", s.adminListBudgets)
 	r.Get("/budgets/status", s.adminBudgetStatus)
 	r.Post("/budgets", s.adminCreateBudget)
@@ -3319,4 +3323,35 @@ func validateChainName(name string) error {
 		return fmt.Errorf("combo name can only contain letters, digits, hyphens, and underscores")
 	}
 	return nil
+}
+
+// adminListMultipliers returns every per-model billing multiplier.
+func (s *Server) adminListMultipliers(w http.ResponseWriter, r *http.Request) {
+ rows, err := s.db.Multipliers().List(r.Context())
+ if err != nil { writeError(w, http.StatusInternalServerError, sanitizeError(s.log, err, "internal server error")); return }
+ out := make([]map[string]any, 0, len(rows))
+ for _, m := range rows { out = append(out, map[string]any{"provider":m.Provider,"model":m.Model,"multiplier_micros":m.MultiplierMicros,"multiplier":float64(m.MultiplierMicros)/1_000_000.0,"updated_at":m.UpdatedAt}) }
+ writeJSON(w, http.StatusOK, map[string]any{"multipliers":out})
+}
+
+// adminUpsertMultiplier sets a provider/model multiplier. Accepts float or micros.
+func (s *Server) adminUpsertMultiplier(w http.ResponseWriter, r *http.Request) {
+ var body struct { Provider string `json:"provider"`; Model string `json:"model"`; Multiplier *float64 `json:"multiplier"`; MultiplierMicros *int64 `json:"multiplier_micros"` }
+ if !decodeJSON(w,r,&body) { return }
+ body.Provider=strings.TrimSpace(body.Provider); body.Model=strings.TrimSpace(body.Model)
+ if body.Provider=="" || body.Model=="" { writeError(w,http.StatusBadRequest,"provider and model are required"); return }
+ var micros int64
+ if body.MultiplierMicros != nil { micros=*body.MultiplierMicros } else if body.Multiplier != nil { micros=int64(*body.Multiplier*1_000_000+0.5) } else { writeError(w,http.StatusBadRequest,"multiplier or multiplier_micros is required"); return }
+ if micros<=0 { writeError(w,http.StatusBadRequest,"multiplier must be greater than 0"); return }
+ if micros>1_000_000_000 { writeError(w,http.StatusBadRequest,"multiplier too large (max 1000x)"); return }
+ if err:=s.db.Multipliers().Upsert(r.Context(),body.Provider,body.Model,micros,time.Now().UTC().Format(time.RFC3339)); err!=nil { writeError(w,http.StatusInternalServerError,sanitizeError(s.log,err,"internal server error")); return }
+ writeJSON(w,http.StatusOK,map[string]any{"provider":body.Provider,"model":body.Model,"multiplier_micros":micros,"multiplier":float64(micros)/1_000_000.0})
+}
+
+// adminDeleteMultiplier removes a row and reverts the pair to 1.0x.
+func (s *Server) adminDeleteMultiplier(w http.ResponseWriter, r *http.Request) {
+ provider:=strings.TrimSpace(r.URL.Query().Get("provider")); model:=strings.TrimSpace(r.URL.Query().Get("model"))
+ if provider=="" || model=="" { writeError(w,http.StatusBadRequest,"provider and model query params are required"); return }
+ if err:=s.db.Multipliers().Delete(r.Context(),provider,model); err!=nil { writeError(w,http.StatusInternalServerError,sanitizeError(s.log,err,"internal server error")); return }
+ writeJSON(w,http.StatusOK,map[string]any{"deleted":true})
 }
