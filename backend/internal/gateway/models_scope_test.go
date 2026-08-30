@@ -35,28 +35,33 @@ func TestFilterModelsForKeyHonoursChainScope(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	allow := []string{"TOKEN_AI", "custom-openai-goden-ai/glm-5.2", "custom-openai-xyrz/xyrz/gpt-5.6-sol"}
+	// Post-redesign allow-lists hold only internal qualified ids; the
+	// combo name is no longer persisted (provisioning stopped writing it).
+	allow := []string{"custom-openai-goden-ai/glm-5.2", "custom-openai-xyrz/xyrz/gpt-5.6-sol"}
 	if err := db.APIKeys().SetAllowedModels(ctx, scoped.Record.ID, allow); err != nil {
 		t.Fatal(err)
 	}
 
 	s := New(Deps{Config: config.Default(), DB: db, Identity: ident, Chains: db.Chains()})
 	listing := []modelEntry{
-		{ID: "TOKEN_AI"},
-		{ID: "godentopup"},
+		{ID: "TOKEN_AI", OwnedBy: "combo"},
+		{ID: "godentopup", OwnedBy: "combo"},
 		{ID: "custom-openai-goden-ai/glm-5.2"},
 		{ID: "custom-openai-xyrz/xyrz/gpt-5.6-sol"},
 		{ID: "custom-openai-bb/secret-model"},
 	}
 
 	got := s.filterModelsForKey(ctx, scoped.Record, listing)
-	if len(got) != 3 {
-		t.Fatalf("scoped listing = %d entries (%v), want 3", len(got), ids(got))
+	// 2 chain steps visible, combo entries hidden, unrelated provider hidden.
+	if len(got) != 2 {
+		t.Fatalf("scoped listing = %d entries (%v), want 2", len(got), ids(got))
 	}
-	for _, e := range got {
-		if !modelMatchesAny(e.ID, allow) {
-			t.Fatalf("scoped listing leaked %q", e.ID)
-		}
+	// Buyer-facing ids are the legacy short forms, not the internal ids.
+	if got[0].ID != "glm-5.2" {
+		t.Fatalf("id[0] = %q, want glm-5.2", got[0].ID)
+	}
+	if got[1].ID != "xyrz/gpt-5.6-sol" {
+		t.Fatalf("id[1] = %q, want xyrz/gpt-5.6-sol", got[1].ID)
 	}
 
 	if all := s.filterModelsForKey(ctx, unscoped.Record, listing); len(all) != len(listing) {

@@ -68,12 +68,28 @@ func resolveTargets(ctx context.Context, chains ChainSource, aliases AliasSource
 		return chainResult(ctx, chains, latency, tenantID, name)
 	}
 
+	// Buyer-facing legacy model ids win over provider aliases: the whole
+	// string may be a model alias (e.g. "xyrz/qwen3.7-max" while "xyrz" is
+	// also the provider alias). Check the full string first so namespaced
+	// buyer ids resolve to the qualified internal id they were seeded with.
+	if strings.Contains(model, "/") && aliases != nil {
+		if alias, err := aliases.Get(ctx, model); err == nil && alias.Target != "" {
+			if provider, rest, ok := strings.Cut(alias.Target, "/"); ok && provider != "" && rest != "" {
+				return resolveResult{Targets: []dispatch.Target{{Provider: provider, Model: rest}}}, nil
+			}
+		}
+	}
+
 	// provider/model — resolve provider alias (e.g. "mmtp" -> "xiaomi-tokenplan").
 	if provider, rest, ok := strings.Cut(model, "/"); ok && provider != "" && rest != "" {
 		if spec, ok := connectors.SpecByAlias(provider); ok {
 			provider = spec.ID
+			return resolveResult{Targets: []dispatch.Target{{Provider: provider, Model: rest}}}, nil
 		}
-		return resolveResult{Targets: []dispatch.Target{{Provider: provider, Model: rest}}}, nil
+		if _, ok := connectors.DynamicProviderByID(provider); ok {
+			return resolveResult{Targets: []dispatch.Target{{Provider: provider, Model: rest}}}, nil
+		}
+		// Unknown first segment: fall through to the chain/bare-alias lookup below.
 	}
 
 	// bare name -> try a chain first

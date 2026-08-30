@@ -1119,6 +1119,14 @@ export interface KeyUsageData {
     alert: boolean;
   }[];
   allowed_models: string[];
+  buyer_models?: {
+    id: string;
+    multiplier: number;
+    capabilities?: {
+      vision?: boolean; tools?: boolean; reasoning?: boolean;
+      context_window?: number; max_output?: number;
+    };
+  }[];
   current_period: {
     prompt_tokens: number;
     completion_tokens: number;

@@ -259,3 +259,36 @@ func TestResolveTargetsLatencyStrategyKeepsOrderWithoutData(t *testing.T) {
 		t.Fatalf("declared order not preserved: %+v", res.Targets)
 	}
 }
+
+func TestResolveTargetsUnknownProviderFallsThroughToAlias(t *testing.T) {
+	// "xyrz/qwen3.7-max" has a slash but "xyrz" is neither a catalog provider
+	// nor a registered dynamic provider, so it must resolve via model_aliases.
+	aliases := &fakeAliases{alias: store.ModelAlias{
+		Alias:  "xyrz/qwen3.7-max",
+		Target: "custom-openai-xyrz/xyrz/qwen3.7-max",
+	}}
+	res, err := resolveTargets(context.Background(), &fakeChains{}, aliases, nil, "t1", "xyrz/qwen3.7-max")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(res.Targets) != 1 || res.Targets[0].Provider != "custom-openai-xyrz" || res.Targets[0].Model != "xyrz/qwen3.7-max" {
+		t.Fatalf("targets = %+v, want custom-openai-xyrz/xyrz/qwen3.7-max", res.Targets)
+	}
+}
+
+func TestResolveTargetsModelAliasBeatsProviderAlias(t *testing.T) {
+	// "xyrz" is a provider alias, but "xyrz/qwen3.7-max" is ALSO a model alias.
+	// The whole-string model alias must win, or the model id loses its vendor
+	// prefix ("qwen3.7-max" instead of "xyrz/qwen3.7-max").
+	aliases := &fakeAliases{alias: store.ModelAlias{
+		Alias:  "xyrz/qwen3.7-max",
+		Target: "custom-openai-xyrz/xyrz/qwen3.7-max",
+	}}
+	res, err := resolveTargets(context.Background(), &fakeChains{}, aliases, nil, "t1", "xyrz/qwen3.7-max")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(res.Targets) != 1 || res.Targets[0].Provider != "custom-openai-xyrz" || res.Targets[0].Model != "xyrz/qwen3.7-max" {
+		t.Fatalf("targets = %+v, want custom-openai-xyrz/xyrz/qwen3.7-max", res.Targets)
+	}
+}

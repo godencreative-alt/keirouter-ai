@@ -236,6 +236,18 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request, dialect core
 			writeError(w, http.StatusForbidden, "access denied: this API key is not permitted to use model "+req.Model)
 			return
 		}
+		// A chain-scoped buyer key must not route the whole combo directly:
+		// chain resolution succeeded but the request named the combo itself.
+		// Deny unless the chain name is explicitly allow-listed.
+		if resolved.PlanOpts.ChainID != "" {
+			if !s.modelAllowed(r.Context(), key.ID, strings.TrimSpace(strings.TrimPrefix(req.Model, "chain:"))) {
+				s.consoleLog.Log("WARN",
+					fmt.Sprintf("Access denied · key %q may not use combo %q", key.Name, req.Model),
+					fmt.Sprintf("Key:   %s (%s)\nModel: %s", key.Name, key.ID, req.Model))
+				writeError(w, http.StatusForbidden, "access denied: this API key is not permitted to use model "+req.Model)
+				return
+			}
+		}
 		resolved.Targets = filtered
 	}
 
@@ -911,6 +923,17 @@ func (s *Server) filterAllowedTargets(ctx context.Context, keyID string, targets
 	return filtered, nil
 }
 
+// modelAllowed reports whether the exact model string is on the key's
+// allow-list (used for combo/chain-name checks where target filtering
+// cannot distinguish "member of chain" from "the chain itself").
+func (s *Server) modelAllowed(ctx context.Context, keyID, model string) bool {
+	allowed, err := s.identity.Keys().GetAllowedModels(ctx, keyID)
+	if err != nil {
+		return false
+	}
+	return modelMatchesAny(model, allowed)
+}
+
 // modelMatchesAny reports whether model matches any pattern in allowed.
 // Patterns support a trailing '*' wildcard (e.g. "claude-*").
 func modelMatchesAny(model string, allowed []string) bool {
@@ -926,6 +949,49 @@ func modelMatchesAny(model string, allowed []string) bool {
 		}
 	}
 	return false
+}
+
+// portalModelEntry is a buyer-facing allowed-model row for the portal:
+// the legacy short id (no internal provider prefix), its capability profile,
+// and the billing multiplier.
+type portalModelEntry struct {
+	ID           string            `json:"id"`
+	Multiplier   float64           `json:"multiplier"`
+	Capabilities modelCapabilities `json:"capabilities,omitempty"`
+}
+
+// buyerModelList maps the key's internal allow-list to buyer-facing entries.
+// Returns nil when the key is unrestricted (admin/legacy) so the portal can
+// fall back to the raw listing.
+func (s *Server) buyerModelList(ctx context.Context, keyID string) []portalModelEntry {
+	allowed, err := s.identity.Keys().GetAllowedModels(ctx, keyID)
+	if err != nil || len(allowed) == 0 {
+		return nil
+	}
+	mults, _ := s.db.Multipliers().List(ctx)
+	multByPair := map[string]float64{}
+	for _, m := range mults {
+		multByPair[m.Provider+"/"+m.Model] = float64(m.MultiplierMicros) / 1_000_000.0
+	}
+	// meter.Record defaults to 1.0x for un-seeded pairs; mirror that here so
+	// the portal never shows a misleading 0x.
+	defaultMult := func(pair string) float64 {
+		if v, ok := multByPair[pair]; ok {
+			return v
+		}
+		return 1
+	}
+	out := make([]portalModelEntry, 0, len(allowed))
+	for _, m := range allowed {
+		provider, model, _ := strings.Cut(m, "/")
+		caps, _ := capabilityPayload(provider, model, "")
+		out = append(out, portalModelEntry{
+			ID:           buyerFacingModelID(m),
+			Multiplier:   defaultMult(m),
+			Capabilities: caps,
+		})
+	}
+	return out
 }
 
 // handleKeyUsage serves GET /v1/keys/me/usage — the authenticated API key
@@ -1034,6 +1100,7 @@ func (s *Server) handleKeyUsage(w http.ResponseWriter, r *http.Request) {
 		"key_name":       key.Name,
 		"budgets":        budgetOuts,
 		"allowed_models": allowedModels,
+		"buyer_models":   s.buyerModelList(ctx, key.ID),
 		"current_period": map[string]any{
 			"prompt_tokens":     summary.PromptTokens,
 			"completion_tokens": summary.CompletionTokens,
@@ -1231,6 +1298,7 @@ func (s *Server) handlePortalKeyUsage(w http.ResponseWriter, r *http.Request) {
 		"key_name":       key.Name,
 		"budgets":        budgetOuts,
 		"allowed_models": allowedModels,
+		"buyer_models":   s.buyerModelList(ctx, key.ID),
 		"current_period": map[string]any{
 			"prompt_tokens":     summary.PromptTokens,
 			"completion_tokens": summary.CompletionTokens,

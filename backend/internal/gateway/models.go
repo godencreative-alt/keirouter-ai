@@ -109,13 +109,39 @@ func (s *Server) filterModelsForKey(ctx context.Context, key store.APIKey, data 
 	if err != nil || len(allowed) == 0 {
 		return data
 	}
+	// ponytail: legacy-id mapping strips the internal provider prefix verbatim;
+	// if a provider id ever collides with a model prefix, switch to a persisted
+	// display_id column instead of string surgery.
 	out := make([]modelEntry, 0, len(allowed))
 	for _, e := range data {
-		if modelMatchesAny(e.ID, allowed) {
-			out = append(out, e)
+		if !modelMatchesAny(e.ID, allowed) {
+			continue
 		}
+		// Hide the chain/combo entry itself: buyers see the individual steps
+		// only, mirroring the 9router per-model experience.
+		if e.OwnedBy == "combo" {
+			continue
+		}
+		entry := e
+		entry.ID = buyerFacingModelID(e.ID)
+		out = append(out, entry)
 	}
 	return out
+}
+
+// buyerFacingModelID rewrites an internal "provider/model" id into the legacy
+// buyer-facing form by stripping the internal provider prefix:
+// "custom-openai-goden-ai/glm-5.3" -> "glm-5.3",
+// "custom-openai-xyrz/xyrz/qwen3.7-max" -> "xyrz/qwen3.7-max".
+func buyerFacingModelID(id string) string {
+	provider, rest, ok := strings.Cut(id, "/")
+	if !ok || rest == "" {
+		return id
+	}
+	if strings.HasPrefix(provider, "custom-openai-") {
+		return rest
+	}
+	return id
 }
 
 // handleListModelsByKind serves GET /v1/models/{kind}: it lists every model of
