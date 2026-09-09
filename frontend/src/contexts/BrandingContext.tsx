@@ -88,6 +88,7 @@ export function PortalBrandingProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const title = branding.name || "KeiRouter";
     document.title = `${title} — Usage Dashboard`;
+    document.documentElement.classList.toggle("portal-godentopup", branding.color_palette === "godentopup");
     if (branding.favicon_url) {
       let link = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
       if (!link) {

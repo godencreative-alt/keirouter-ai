@@ -1426,6 +1426,8 @@ export const api = {
     request<{ ids: string[] }>("POST", "/models/disabled", { providerAlias, ids }),
   enableModels: (providerAlias: string, ids: string[]) =>
     request<{ ids: string[] }>("DELETE", "/models/disabled", { providerAlias, ids }),
+  deleteModels: (providerAlias: string, ids: string[]) =>
+    request<{ deleted: number }>("POST", "/models/delete", { providerAlias, ids }),
 
   // Update check (queries GitHub for the latest release + changelog).
   // Pass force=true to bypass the backend's 6-hour cache (the "Check now" button).

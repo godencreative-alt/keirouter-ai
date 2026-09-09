@@ -273,6 +273,20 @@ export function ProviderDetailPage() {
     onError: (e: Error) => toast.error("Couldn't enable models", e.message),
   });
 
+  const [confirmDeleteModels, setConfirmDeleteModels] = useState(false);
+  const deleteModelsMut = useMutation({
+    mutationFn: (ids: string[]) => api.deleteModels(id!, ids),
+    onSuccess: (data) => {
+      qc.invalidateQueries({ queryKey: ["provider-models", id] });
+      qc.invalidateQueries({ queryKey: ["custom-models", id] });
+      qc.invalidateQueries({ queryKey: ["disabled-models", id] });
+      setSelectedModelIds(new Set<string>([]));
+      setConfirmDeleteModels(false);
+      toast.success("Models deleted", `${data.deleted} model(s) permanently removed from the catalog.`);
+    },
+    onError: (e: Error) => toast.error("Model delete failed", e.message),
+  });
+
   const updateRouting = useMutation({
     mutationFn: (patch: Partial<ProviderRoutingSettings>) => api.updateProviderRouting(id!, patch),
     onSuccess: (data) => {
@@ -845,6 +859,14 @@ export function ProviderDetailPage() {
                       <ToggleLeft className="h-4 w-4" />
                       Disable
                     </Button>
+                    <Button
+                      variant="ghost"
+                      onClick={() => setConfirmDeleteModels(true)}
+                      disabled={deleteModelsMut.isPending}
+                    >
+                      <Trash2 className="h-4 w-4 text-red-600" />
+                      Delete
+                    </Button>
                     <Button variant="ghost" onClick={() => setSelectedModelIds(new Set())}>
                       Clear
                     </Button>
@@ -1053,6 +1075,45 @@ export function ProviderDetailPage() {
                 <Trash2 className="h-3.5 w-3.5" />
               )}
               Delete provider
+            </Button>
+          </div>
+        </div>
+      </Modal>
+      <Modal
+        open={confirmDeleteModels}
+        onClose={() => { if (!deleteModelsMut.isPending) setConfirmDeleteModels(false); }}
+        title={`Delete ${selectedModelIds.size} selected model(s)?`}
+        subtitle="Imported models will be permanently removed from the catalog."
+        maxWidth="max-w-md"
+      >
+        <div className="space-y-4 px-6 py-5">
+          <div className="flex items-start gap-3 rounded-xl border border-[color:var(--color-danger)]/30 bg-[color:var(--color-danger)]/10 px-3.5 py-3">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[color:var(--color-danger)]" strokeWidth={2} />
+            <div className="text-sm leading-snug text-[color:var(--color-danger)]">
+              The selected models will be deleted from this provider and can no longer be routed.
+              You can re-import them later via Sync/Import.
+              <span className="font-semibold"> This action cannot be undone.</span>
+            </div>
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button
+              variant="ghost"
+              onClick={() => setConfirmDeleteModels(false)}
+              disabled={deleteModelsMut.isPending}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="danger"
+              onClick={() => deleteModelsMut.mutate([...selectedModelIds])}
+              disabled={deleteModelsMut.isPending}
+            >
+              {deleteModelsMut.isPending ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Trash2 className="h-3.5 w-3.5" />
+              )}
+              Delete models
             </Button>
           </div>
         </div>

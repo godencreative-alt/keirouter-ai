@@ -38,6 +38,13 @@ export const PALETTES: PaletteDefinition[] = [
     secondary: "#f97316",
   },
   {
+    id: "godentopup",
+    name: "GodenTopUp",
+    description: "GodenTopUp navy and electric blue.",
+    accent: "#2563eb",
+    secondary: "#0f2450",
+  },
+  {
     id: "midnight",
     name: "Midnight Gold",
     description: "Premium, luxurious — deep indigo meets gold.",

@@ -105,6 +105,7 @@ func (s *Server) mountAdmin(r chi.Router) {
 	r.Get("/models/disabled", s.adminListDisabledModels)
 	r.Post("/models/disabled", s.adminDisableModels)
 	r.Delete("/models/disabled", s.adminEnableModels)
+	r.Post("/models/delete", s.adminDeleteModels)
 
 	r.Get("/settings/endpoint", s.adminGetEndpointSettings)
 	r.Post("/settings/endpoint", s.adminUpdateEndpointSettings)
@@ -2647,6 +2648,36 @@ func (s *Server) adminEnableModels(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ids": kept})
+}
+
+// adminDeleteModels hard-deletes user-registered (custom/imported) models from
+// a provider's catalog. Static built-in catalog entries are not stored in the
+// DB, so they are silently skipped (RowsAffected counts only real rows).
+func (s *Server) adminDeleteModels(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Provider string   `json:"providerAlias"`
+		IDs      []string `json:"ids"`
+	}
+	if !decodeJSON(w, r, &body) {
+		return
+	}
+	if body.Provider == "" {
+		writeError(w, http.StatusBadRequest, "providerAlias is required")
+		return
+	}
+	if len(body.IDs) == 0 {
+		writeError(w, http.StatusBadRequest, "ids is required")
+		return
+	}
+	deleted, err := s.db.CustomProviders().DeleteModelsByProviderAndIDs(r.Context(), body.Provider, body.IDs)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, sanitizeError(s.log, err, "internal server error"))
+		return
+	}
+	if deleted > 0 {
+		s.reloadCustomModels(r.Context(), body.Provider)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"deleted": deleted})
 }
 
 // ---- console SSE stream -----------------------------------------------------

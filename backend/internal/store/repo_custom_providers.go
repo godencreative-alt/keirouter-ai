@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -257,6 +258,35 @@ func (r *CustomProviderRepo) DeleteModel(ctx context.Context, id string) error {
 		return ErrNotFound
 	}
 	return nil
+}
+
+// DeleteModelsByProviderAndIDs removes custom models for a provider whose
+// model_id matches one of the given ids. Returns the number of rows removed.
+// Model ids that do not exist are ignored (idempotent bulk delete).
+func (r *CustomProviderRepo) DeleteModelsByProviderAndIDs(ctx context.Context, providerID string, modelIDs []string) (int, error) {
+	if len(modelIDs) == 0 {
+		return 0, nil
+	}
+	q := r.db.rebind(`DELETE FROM custom_models WHERE provider_id = ? AND model_id IN (` + placeholders(len(modelIDs)) + `)`)
+	args := make([]any, 0, len(modelIDs)+1)
+	args = append(args, providerID)
+	for _, id := range modelIDs {
+		args = append(args, id)
+	}
+	res, err := r.db.sql.ExecContext(ctx, q, args...)
+	if err != nil {
+		return 0, fmt.Errorf("store: delete custom models bulk: %w", err)
+	}
+	n, _ := res.RowsAffected()
+	return int(n), nil
+}
+
+// placeholders returns "?,?,?" with n marks for an IN clause.
+func placeholders(n int) string {
+	if n <= 0 {
+		return ""
+	}
+	return strings.TrimRight(strings.Repeat("?,", n), ",")
 }
 
 // scanner abstracts *sql.Row and *sql.Rows for shared scan helpers.

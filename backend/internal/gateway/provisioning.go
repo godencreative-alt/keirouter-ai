@@ -19,6 +19,10 @@ func (s *Server) mountProvision(r chi.Router) {
 	r.Post("/keys", s.provisionCreateKey)
 	r.Get("/keys/{id}", s.provisionGetKey)
 	r.Post("/keys/{id}/revoke", s.provisionRevokeKey)
+	r.Get("/models", s.provisionListModels)
+	r.Post("/multipliers", s.provisionUpsertMultiplier)
+	r.Delete("/multipliers", s.provisionDeleteMultiplier)
+	r.Post("/models/disabled", s.provisionSetDisabledModels)
 }
 
 func (s *Server) provisionAuth(r *http.Request) bool {
@@ -218,4 +222,140 @@ func (s *Server) provisionRevokeKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// provisionListModels returns every model that carries a routing decision:
+// custom models, their multipliers, and the per-provider disabled list, so a
+// remote storefront admin can render one merged editable table.
+func (s *Server) provisionListModels(w http.ResponseWriter, r *http.Request) {
+	if !s.provisionGuard(w, r) {
+		return
+	}
+	multipliers, err := s.db.Multipliers().List(r.Context())
+	if err != nil {
+		writeError(w, 500, "internal server error")
+		return
+	}
+	mults := make([]map[string]any, 0, len(multipliers))
+	for _, m := range multipliers {
+		mults = append(mults, map[string]any{
+			"provider": m.Provider, "model": m.Model,
+			"multiplier": float64(m.MultiplierMicros) / 1_000_000.0,
+		})
+	}
+	custom, err := s.db.CustomProviders().ListModels(r.Context(), store.DefaultTenantID)
+	if err != nil {
+		writeError(w, 500, "internal server error")
+		return
+	}
+	models := make([]map[string]any, 0, len(custom))
+	for _, cm := range custom {
+		models = append(models, map[string]any{"provider": cm.ProviderID, "model": cm.ModelID})
+	}
+	disabled := map[string][]string{}
+	if s.settings != nil {
+		// Providers with custom models are the ones the storefront manages.
+		seen := map[string]bool{}
+		for _, cm := range custom {
+			if seen[cm.ProviderID] {
+				continue
+			}
+			seen[cm.ProviderID] = true
+			disabled[cm.ProviderID] = s.loadDisabledModels(r.Context(), cm.ProviderID)
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"models": models, "multipliers": mults, "disabled": disabled})
+}
+
+// provisionUpsertMultiplier mirrors adminUpsertMultiplier behind the
+// provisioning token so the storefront can push billing multipliers.
+func (s *Server) provisionUpsertMultiplier(w http.ResponseWriter, r *http.Request) {
+	if !s.provisionGuard(w, r) {
+		return
+	}
+	var body struct {
+		Provider         string   `json:"provider"`
+		Model            string   `json:"model"`
+		Multiplier       *float64 `json:"multiplier"`
+		MultiplierMicros *int64   `json:"multiplier_micros"`
+	}
+	if !decodeJSON(w, r, &body) {
+		return
+	}
+	body.Provider = strings.TrimSpace(body.Provider)
+	body.Model = strings.TrimSpace(body.Model)
+	if body.Provider == "" || body.Model == "" {
+		writeError(w, http.StatusBadRequest, "provider and model are required")
+		return
+	}
+	var micros int64
+	switch {
+	case body.MultiplierMicros != nil:
+		micros = *body.MultiplierMicros
+	case body.Multiplier != nil:
+		micros = int64(*body.Multiplier*1_000_000 + 0.5)
+	default:
+		writeError(w, http.StatusBadRequest, "multiplier or multiplier_micros is required")
+		return
+	}
+	if micros <= 0 {
+		writeError(w, http.StatusBadRequest, "multiplier must be greater than 0")
+		return
+	}
+	if micros > 1_000_000_000 {
+		writeError(w, http.StatusBadRequest, "multiplier too large (max 1000x)")
+		return
+	}
+	if err := s.db.Multipliers().Upsert(r.Context(), body.Provider, body.Model, micros, time.Now().UTC().Format(time.RFC3339)); err != nil {
+		writeError(w, 500, "internal server error")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"provider": body.Provider, "model": body.Model, "multiplier_micros": micros})
+}
+
+// provisionDeleteMultiplier reverts a provider/model pair to the 1.0x default.
+func (s *Server) provisionDeleteMultiplier(w http.ResponseWriter, r *http.Request) {
+	if !s.provisionGuard(w, r) {
+		return
+	}
+	provider := strings.TrimSpace(r.URL.Query().Get("provider"))
+	model := strings.TrimSpace(r.URL.Query().Get("model"))
+	if provider == "" || model == "" {
+		writeError(w, http.StatusBadRequest, "provider and model query params are required")
+		return
+	}
+	if err := s.db.Multipliers().Delete(r.Context(), provider, model); err != nil {
+		writeError(w, 500, "internal server error")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// provisionSetDisabledModels replaces the disabled-model list for a provider
+// (full-state PUT semantics under POST for broad client compatibility). An
+// empty ids array re-enables everything.
+func (s *Server) provisionSetDisabledModels(w http.ResponseWriter, r *http.Request) {
+	if !s.provisionGuard(w, r) {
+		return
+	}
+	var body struct {
+		Provider string   `json:"provider"`
+		IDs      []string `json:"ids"`
+	}
+	if !decodeJSON(w, r, &body) {
+		return
+	}
+	body.Provider = strings.TrimSpace(body.Provider)
+	if body.Provider == "" {
+		writeError(w, http.StatusBadRequest, "provider is required")
+		return
+	}
+	if body.IDs == nil {
+		body.IDs = []string{}
+	}
+	if err := s.saveDisabledModels(r.Context(), body.Provider, body.IDs); err != nil {
+		writeError(w, 500, "internal server error")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"provider": body.Provider, "ids": body.IDs})
 }
