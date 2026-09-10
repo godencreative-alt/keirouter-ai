@@ -36,9 +36,8 @@ func TestGeneratePKCEUnique(t *testing.T) {
 }
 
 func TestConfigFor(t *testing.T) {
-	// Only claude (Anthropic-compat) and gemini-cli (Gemini OAuth) survive
-	// the GodenRouter strip; every other OAuth entry was removed.
-	for _, id := range []string{"claude", "gemini-cli"} {
+	// Only OAuth providers backed by retained connectors survive the strip.
+	for _, id := range []string{"claude", "gemini-cli", "antigravity"} {
 		cfg, ok := ConfigFor(id)
 		if !ok {
 			t.Errorf("expected OAuth config for %q", id)
@@ -48,7 +47,7 @@ func TestConfigFor(t *testing.T) {
 			t.Errorf("config %q has wrong Provider %q", id, cfg.Provider)
 		}
 	}
-	for _, id := range []string{"codex", "github", "qwen", "xai", "cline", "clinepass", "grok-cli", "kimi-coding", "iflow", "antigravity"} {
+	for _, id := range []string{"codex", "github", "qwen", "xai", "cline", "clinepass", "grok-cli", "kimi-coding", "iflow"} {
 		if _, ok := ConfigFor(id); ok {
 			t.Errorf("expected no OAuth config for stripped provider %q", id)
 		}

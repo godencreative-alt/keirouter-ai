@@ -63,6 +63,17 @@ var configs = map[string]ProviderConfig{
 		ExtraAuthParams: map[string]string{"access_type": "offline", "prompt": "consent"},
 		UserInfoURL: "https://www.googleapis.com/oauth2/v1/userinfo",
 	},
+	"antigravity": {
+		Provider: "antigravity",
+		Flow: FlowAuthCode,
+		ClientID: "1071006060591-tmhssin2h21lcre235vtolojh4g403ep.apps.googleusercontent.com",
+		ClientSecret: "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",
+		AuthorizeURL: "https://accounts.google.com/o/oauth2/v2/auth",
+		TokenURL: "https://oauth2.googleapis.com/token",
+		Scopes: []string{"https://www.googleapis.com/auth/cloud-platform", "https://www.googleapis.com/auth/userinfo.email", "https://www.googleapis.com/auth/userinfo.profile", "https://www.googleapis.com/auth/cclog", "https://www.googleapis.com/auth/experimentsandconfigs"},
+		ExtraAuthParams: map[string]string{"access_type": "offline", "prompt": "consent"},
+		UserInfoURL: "https://www.googleapis.com/oauth2/v1/userinfo",
+	},
 }
 
 func ConfigFor(provider string) (ProviderConfig, bool) {
