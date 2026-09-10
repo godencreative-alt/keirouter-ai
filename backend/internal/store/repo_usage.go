@@ -23,6 +23,15 @@ func (r *UsageRepo) Record(ctx context.Context, u UsageRecord) error {
 	return nil
 }
 
+// RecordUsageOnTx inserts a usage row in an existing transaction. It is used
+// when key creation, budget creation, and initial consumption must be atomic.
+func RecordUsageOnTx(ctx context.Context, tx *sql.Tx, u UsageRecord) error {
+	if err := insertUsage(ctx, tx, func(q string) string { return q }, u); err != nil {
+		return fmt.Errorf("store: record usage on tx: %w", err)
+	}
+	return nil
+}
+
 // RecordBatch inserts multiple usage rows in one transaction. It is compatible
 // with both SQLite and Postgres because placeholders are rebound through DB.
 func (r *UsageRepo) RecordBatch(ctx context.Context, records []UsageRecord) error {

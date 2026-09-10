@@ -17,6 +17,7 @@ const defaultProvisionChain = "TOKEN_AI"
 
 func (s *Server) mountProvision(r chi.Router) {
 	r.Post("/keys", s.provisionCreateKey)
+	r.Post("/keys/import", s.provisionImportKey)
 	r.Get("/keys/{id}", s.provisionGetKey)
 	r.Post("/keys/{id}/revoke", s.provisionRevokeKey)
 	r.Get("/models", s.provisionListModels)
