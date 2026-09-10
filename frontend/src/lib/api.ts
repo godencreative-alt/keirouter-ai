@@ -1106,6 +1106,7 @@ async function requestForm<T>(method: string, path: string, body: FormData): Pro
 export interface KeyUsageData {
   key_id: string;
   key_name: string;
+  expires_at?: string;
   budgets: {
     period: string;
     limit_tokens: number;

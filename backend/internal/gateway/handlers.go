@@ -1095,7 +1095,7 @@ func (s *Server) handleKeyUsage(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{
+	out := map[string]any{
 		"key_id":         key.ID,
 		"key_name":       key.Name,
 		"budgets":        budgetOuts,
@@ -1109,7 +1109,16 @@ func (s *Server) handleKeyUsage(w http.ResponseWriter, r *http.Request) {
 		},
 		"daily":  dailyOut,
 		"models": modelOut,
-	})
+	}
+	writeJSON(w, http.StatusOK, expiresAtField(out, key.ExpiresAt))
+}
+
+// expiresAtField renders a key's expiry for usage payloads; nil-safe.
+func expiresAtField(out map[string]any, t *time.Time) map[string]any {
+	if t != nil {
+		out["expires_at"] = t.UTC().Format(time.RFC3339)
+	}
+	return out
 }
 
 func (s *Server) handlePortalKeyUsage(w http.ResponseWriter, r *http.Request) {
@@ -1293,7 +1302,7 @@ func (s *Server) handlePortalKeyUsage(w http.ResponseWriter, r *http.Request) {
 		recentOut = append(recentOut, entry)
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{
+	out := map[string]any{
 		"key_id":         key.ID,
 		"key_name":       key.Name,
 		"budgets":        budgetOuts,
@@ -1309,7 +1318,8 @@ func (s *Server) handlePortalKeyUsage(w http.ResponseWriter, r *http.Request) {
 		"models": modelOut,
 		"recent": recentOut,
 		"days":   days,
-	})
+	}
+	writeJSON(w, http.StatusOK, expiresAtField(out, key.ExpiresAt))
 }
 
 // detectClient identifies the calling tool from request headers, used for

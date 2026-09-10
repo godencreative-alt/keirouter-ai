@@ -159,6 +159,7 @@ export function KeyPortalPage() {
               <h1 className="text-2xl md:text-3xl font-display font-semibold text-[var(--text)] tracking-tight">Usage Dashboard</h1>
               <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
                 <span className="text-sm text-[var(--text-muted)]">Monitoring for <strong className="font-medium text-[var(--text)]">{d.key_name}</strong></span>
+                {d.expires_at && <ExpiryBadge expiresAt={d.expires_at} />}
                 <span className="hidden h-1 w-1 rounded-full bg-[var(--border-strong)] sm:inline-block" />
                 <span className="font-mono text-[13px] text-[var(--text-muted)] tracking-tight">ID: {d.key_id}</span>
               </div>
@@ -913,6 +914,20 @@ function KpiCard({
   );
 }
 
+function ExpiryBadge({ expiresAt }: { expiresAt: string }) {
+  const exp = new Date(expiresAt);
+  const now = Date.now();
+  const daysLeft = Math.ceil((exp.getTime() - now) / 86_400_000);
+  const tone = daysLeft < 0 ? "danger" : daysLeft <= 7 ? "danger" : "neutral";
+  const label = daysLeft < 0 ? "Expired" : daysLeft === 0 ? "Expires today" : `Expires ${formatDateTime(expiresAt)}`;
+  return (
+    <Badge tone={tone}>
+      <Clock size={12} className="mr-1" />
+      {label}
+    </Badge>
+  );
+}
+
 function BudgetProgress({ label, used, limit, pct, alert, remaining, format }: {
   label: string; used: number; limit: number; pct: number; alert: boolean; remaining: number; format: (v: number) => string;
 }) {
@@ -1157,9 +1172,46 @@ function PortalDocs({ d, apiKey }: { d: KeyUsageData; apiKey: string }) {
       </Card>
       <Card className="p-6 md:p-7 space-y-2">
         <h3 className="text-base font-semibold text-[var(--text)]">Kode error</h3>
-        <p className="text-sm text-[var(--text-muted)]">
-          400 payload/model · 401 key tidak valid · 402 kuota habis · 403 expired/suspended/revoked · 429 RPM · 502 upstream gagal
-        </p>
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-sm">
+            <thead>
+              <tr className="border-b border-[var(--border)] text-xs uppercase tracking-widest text-[var(--text-muted)]">
+                <th className="pb-2 pr-4 font-semibold">Kode</th>
+                <th className="pb-2 pr-4 font-semibold">Arti</th>
+                <th className="pb-2 font-semibold">Tindakan</th>
+              </tr>
+            </thead>
+            <tbody className="text-[var(--text-muted)]">
+              <tr className="border-b border-[var(--border)]"><td className="py-2 pr-4 font-mono text-xs">400</td><td className="py-2 pr-4">Payload/model tidak valid</td><td className="py-2">Cek nama model di tab Available Models</td></tr>
+              <tr className="border-b border-[var(--border)]"><td className="py-2 pr-4 font-mono text-xs">401</td><td className="py-2 pr-4">API key tidak valid</td><td className="py-2">Periksa kembali key; minta key baru bila perlu</td></tr>
+              <tr className="border-b border-[var(--border)]"><td className="py-2 pr-4 font-mono text-xs">402</td><td className="py-2 pr-4">Kuota habis</td><td className="py-2">Top up / hubungi admin untuk tambah kuota</td></tr>
+              <tr className="border-b border-[var(--border)]"><td className="py-2 pr-4 font-mono text-xs">403</td><td className="py-2 pr-4">Key expired/disabled/revoked</td><td className="py-2">Perpanjang masa aktif atau minta key pengganti</td></tr>
+              <tr className="border-b border-[var(--border)]"><td className="py-2 pr-4 font-mono text-xs">429</td><td className="py-2 pr-4">Batas request per menit</td><td className="py-2">Kurangi laju request / tunggu 60 detik</td></tr>
+              <tr><td className="py-2 pr-4 font-mono text-xs">502</td><td className="py-2 pr-4">Upstream gagal</td><td className="py-2">Retry; jika berlanjut laporkan ke admin</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </Card>
+      <Card className="p-6 md:p-7 space-y-3">
+        <h3 className="text-base font-semibold text-[var(--text)]">FAQ</h3>
+        <div className="space-y-4 text-sm text-[var(--text-muted)]">
+          <div>
+            <p className="font-medium text-[var(--text)]">Bagaimana penagihan dihitung?</p>
+            <p>Setiap request memotong kuota sebesar (prompt + completion tokens) × multiplier model. Model 1x dihitung 1:1; lihat tab Available Models untuk angka per model.</p>
+          </div>
+          <div>
+            <p className="font-medium text-[var(--text)]">Kapan kuota direset?</p>
+            <p>Mengikuti periode budget yang tertera di bagian Allocations (harian/bulanan/all-time). Kuota yang habis sebelum periode berakhir menunggu reset atau top up.</p>
+          </div>
+          <div>
+            <p className="font-medium text-[var(--text)]">Key saya expired atau revoked — bedanya apa?</p>
+            <p>Expired = masa aktif habis (lihat badge di header dashboard). Revoked/disabled = dinonaktifkan admin. Keduanya mengembalikan 403; minta perpanjangan atau key baru.</p>
+          </div>
+          <div>
+            <p className="font-medium text-[var(--text)]">Ada batas kecepatan request?</p>
+            <p>Ya, batas RPM (request per menit) per key. Kena 429 berarti melampaui RPM — kurangi paralelisme atau spacing antar request.</p>
+          </div>
+        </div>
       </Card>
     </div>
   );
