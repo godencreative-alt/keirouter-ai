@@ -221,7 +221,14 @@ func (m *Meter) Record(ctx context.Context, ev Event) (int64, error) {
 		Provider: ev.Provider, Model: ev.Model, AccountID: ev.AccountID, Client: ev.Client,
 		Status: status, ErrorKind: ev.ErrorKind, UsageSource: usageSource,
 		PromptTokens: u.PromptTokens, CompletionTokens: u.CompletionTokens,
-		BilledTokens: billedTokens(u.PromptTokens+u.CompletionTokens, m.resolveMultiplier(ctx, ev.Provider, ev.Model)),
+		BilledTokens: func() int {
+			// Cache hit = gratis (keputusan bisnis GodenTopUp 2026-09-10):
+			// analytics tetap tercatat, quota buyer tidak terpotong.
+			if ev.CacheHit {
+				return 0
+			}
+			return billedTokens(u.PromptTokens+u.CompletionTokens, m.resolveMultiplier(ctx, ev.Provider, ev.Model))
+		}(),
 		CachedTokens: u.CachedTokens, CacheWriteTokens: u.CacheWriteTokens,
 		ReasoningTokens: u.ReasoningTokens,
 		CostMicros:      cost.CostMicros, CostNanos: cost.CostNanos,
