@@ -42,7 +42,15 @@ func TestFilterModelsForKeyHonoursChainScope(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	s := New(Deps{Config: config.Default(), DB: db, Identity: ident, Chains: db.Chains()})
+	s := New(Deps{Config: config.Default(), DB: db, Identity: ident, Chains: db.Chains(), Aliases: db.Aliases()})
+	// Aliases make the chain steps buyer-visible: without an alias row a
+	// qualified id is hidden from buyer discovery (alias-only surface).
+	if err := db.Aliases().Set(ctx, "glm-5.2", "custom-openai-goden-ai/glm-5.2"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Aliases().Set(ctx, "xyrz/gpt-5.6-sol", "custom-openai-xyrz/xyrz/gpt-5.6-sol"); err != nil {
+		t.Fatal(err)
+	}
 	listing := []modelEntry{
 		{ID: "TOKEN_AI", OwnedBy: "combo"},
 		{ID: "godentopup", OwnedBy: "combo"},
@@ -66,6 +74,46 @@ func TestFilterModelsForKeyHonoursChainScope(t *testing.T) {
 
 	if all := s.filterModelsForKey(ctx, unscoped.Record, listing); len(all) != len(listing) {
 		t.Fatalf("unscoped listing = %d entries, want %d", len(all), len(listing))
+	}
+}
+
+func TestFilterModelsForKeyReturnsAliasesOnly(t *testing.T) {
+	ctx := context.Background()
+	db, err := store.Open(ctx, config.DatabaseConfig{Driver: "sqlite", DSN: ":memory:"}, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if err := db.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Tenants().EnsureDefault(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	ident := identity.New(db.APIKeys())
+	key, err := ident.Create(ctx, store.DefaultTenantID, "", "buyer")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.APIKeys().SetAllowedModels(ctx, key.Record.ID, []string{"openai/gpt-4o"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Aliases().Set(ctx, "gpt-fast", "openai/gpt-4o"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Aliases().Set(ctx, "gpt-other", "openai/gpt-4.1"); err != nil {
+		t.Fatal(err)
+	}
+
+	s := New(Deps{Config: config.Default(), DB: db, Identity: ident, Aliases: db.Aliases()})
+	listing := []modelEntry{
+		{ID: "openai/gpt-4o", OwnedBy: "openai"},
+		{ID: "openai/gpt-4.1", OwnedBy: "openai"},
+	}
+	got := s.filterModelsForKey(ctx, key.Record, listing)
+	if len(got) != 1 || got[0].ID != "gpt-fast" || got[0].OwnedBy != "alias" {
+		t.Fatalf("alias-only listing = %+v, want gpt-fast owned_by alias", got)
 	}
 }
 

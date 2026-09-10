@@ -3,6 +3,7 @@ package gateway
 import (
 	"context"
 	"net/http"
+	"sort"
 	"strings"
 	"time"
 
@@ -122,10 +123,39 @@ func (s *Server) filterModelsForKey(ctx context.Context, key store.APIKey, data 
 		if e.OwnedBy == "combo" {
 			continue
 		}
-		entry := e
-		entry.ID = buyerFacingModelID(e.ID)
-		out = append(out, entry)
+		// Buyers see alias ids only: replace each qualified entry with the
+		// aliases that target it (owned_by "alias"). Entries with no alias
+		// targeting them stay out of buyer discovery (plan: /v1/models buyer
+		// = alias saja).
+		for _, a := range s.aliasesTo(ctx, e.ID) {
+			entry := e
+			entry.ID = a
+			entry.OwnedBy = "alias"
+			out = append(out, entry)
+		}
 	}
+	return out
+}
+
+// aliasesTo returns the aliases whose target is the given qualified model id.
+// Case-insensitive (alias table is lower-case normalised; targets are stored
+// verbatim by the admin/import writers).
+func (s *Server) aliasesTo(ctx context.Context, qualified string) []string {
+	if s.aliases == nil {
+		return nil
+	}
+	list, err := s.aliases.List(ctx)
+	if err != nil {
+		return nil
+	}
+	lower := strings.ToLower(qualified)
+	var out []string
+	for _, a := range list {
+		if strings.ToLower(a.Target) == lower {
+			out = append(out, a.Alias)
+		}
+	}
+	sort.Strings(out)
 	return out
 }
 

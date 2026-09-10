@@ -24,6 +24,9 @@ func (s *Server) mountProvision(r chi.Router) {
 	r.Post("/multipliers", s.provisionUpsertMultiplier)
 	r.Delete("/multipliers", s.provisionDeleteMultiplier)
 	r.Post("/models/disabled", s.provisionSetDisabledModels)
+	r.Get("/aliases", s.provisionListAliases)
+	r.Post("/aliases", s.provisionSetAlias)
+	r.Delete("/aliases", s.provisionDeleteAlias)
 }
 
 func (s *Server) provisionAuth(r *http.Request) bool {
