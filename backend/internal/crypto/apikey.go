@@ -15,8 +15,12 @@ import (
 )
 
 // KeyPrefix is the human-visible prefix on every issued API key. It lets users
-// and secret scanners recognize a KeiRouter key at a glance.
-const KeyPrefix = "kr_"
+// and secret scanners recognize a GodenRouter key at a glance.
+const KeyPrefix = "sk-gdn-"
+
+// LegacyKeyPrefix is the KeiRouter-era prefix, still accepted for
+// authentication and masked during display until legacy keys are retired.
+const LegacyKeyPrefix = "kr_" 
 
 // secretBytes is the entropy of the random portion of an API key.
 const secretBytes = 24
@@ -105,14 +109,23 @@ func LookupHash(plaintext string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// maskKey renders a key for display, revealing only a short head and tail.
-func maskKey(plaintext string) string {
-	body := strings.TrimPrefix(plaintext, KeyPrefix)
-	if len(body) <= 8 {
-		return KeyPrefix + "…"
+// MaskKey renders a key for display, revealing only a short head and tail.
+// It preserves whichever known prefix the key actually carries (new or
+// legacy) so old kr_ keys are masked in their original style.
+func MaskKey(plaintext string) string {
+	prefix := KeyPrefix
+	if strings.HasPrefix(plaintext, LegacyKeyPrefix) {
+		prefix = LegacyKeyPrefix
 	}
-	return fmt.Sprintf("%s%s…%s", KeyPrefix, body[:4], body[len(body)-4:])
+	body := strings.TrimPrefix(plaintext, prefix)
+	if len(body) <= 8 {
+		return prefix + "…"
+	}
+	return fmt.Sprintf("%s%s…%s", prefix, body[:4], body[len(body)-4:])
 }
+
+// maskKey is the legacy unexported alias kept for internal callers.
+func maskKey(plaintext string) string { return MaskKey(plaintext) }
 
 func parseArgon2Hash(encoded string) (mem, time uint32, threads uint8, salt, hash []byte, err error) {
 	parts := strings.Split(encoded, "$")

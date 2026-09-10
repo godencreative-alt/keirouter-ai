@@ -41,9 +41,23 @@ func TestGenerateAPIKey_Unique(t *testing.T) {
 	}
 }
 
+func TestGenerateAPIKey_NewPrefixShape(t *testing.T) {
+	k, err := GenerateAPIKey()
+	require.NoError(t, err)
+	require.True(t, strings.HasPrefix(k.Plaintext, "sk-gdn-"), "new keys use sk-gdn- prefix")
+	require.True(t, strings.HasPrefix(k.Display, "sk-gdn-"), "display carries new prefix")
+}
+
+func TestMaskKey_LegacyPrefixPreserved(t *testing.T) {
+	legacy := "kr_AbCdEfGh1234XYZW"
+	require.True(t, strings.HasPrefix(MaskKey(legacy), "kr_"), "legacy keys masked with kr_ prefix")
+	modern := "sk-gdn-AbCdEfGh1234XYZW"
+	require.True(t, strings.HasPrefix(MaskKey(modern), "sk-gdn-"))
+}
+
 func TestLookupHash_Deterministic(t *testing.T) {
-	require.Equal(t, LookupHash("kr_sample"), LookupHash("kr_sample"))
-	require.NotEqual(t, LookupHash("kr_a"), LookupHash("kr_b"))
+	require.Equal(t, LookupHash("sk-gdn-sample"), LookupHash("sk-gdn-sample"))
+	require.NotEqual(t, LookupHash("sk-gdn-a"), LookupHash("sk-gdn-b"))
 }
 
 func TestVerifyAPIKey_MalformedHash(t *testing.T) {
@@ -55,7 +69,7 @@ func TestVerifyAPIKey_MalformedHash(t *testing.T) {
 		"$argon2id$v=19$bad$c2FsdA$aGFzaA",
 	}
 	for _, h := range cases {
-		_, err := VerifyAPIKey("kr_whatever", h)
+		_, err := VerifyAPIKey("sk-gdn-whatever", h)
 		require.ErrorIs(t, err, ErrInvalidHash, "hash %q must be rejected", h)
 	}
 }

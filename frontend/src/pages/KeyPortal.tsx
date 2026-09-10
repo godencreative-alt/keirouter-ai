@@ -48,8 +48,8 @@ export function KeyPortalPage() {
     e.preventDefault();
     const val = apiKeyInput.trim();
     if (val) {
-      // Keys are sk-* or kr_*; anything else is treated as a portal ID.
-      if (val.startsWith("sk-") || val.startsWith("kr_")) setParams({ key: val });
+      // GodenRouter and legacy KeiRouter keys; anything else is a portal ID.
+      if (val.startsWith("sk-gdn-") || val.startsWith("kr_")) setParams({ key: val });
       else setParams({ id: val });
     }
   };
