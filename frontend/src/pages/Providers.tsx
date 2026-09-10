@@ -39,15 +39,11 @@ const POPULARITY: Record<string, number> = {
   "mimo-free": 30,
   "xiaomi-tokenplan": 31,
   // Tier 4 — coding tools / wrappers
-  cursor: 30,
   codex: 31,
   github: 32,
   cline: 33,
-  kiro: 34,
   "gemini-cli": 35,
-  commandcode: 36,
   "kimi-coding": 37,
-  qoder: 38,
   // Tier 5 — cloud platforms
   azure: 40,
   vertex: 41,

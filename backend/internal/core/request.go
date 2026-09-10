@@ -6,27 +6,13 @@ import "encoding/json"
 type Dialect string
 
 const (
-	DialectOpenAI          Dialect = "openai"           // /v1/chat/completions
-	DialectOpenAIResponses Dialect = "openai_responses" // /v1/responses
-	DialectAnthropic       Dialect = "anthropic"        // /v1/messages
-	DialectGemini          Dialect = "gemini"           // :generateContent
-	DialectOllama          Dialect = "ollama"           // /api/chat
+	DialectOpenAI    Dialect = "openai"    // /v1/chat/completions
+	DialectAnthropic Dialect = "anthropic" // /v1/messages
+	DialectGemini    Dialect = "gemini"    // :generateContent
 
-	// Provider-specific upstream dialects. These identify reverse-engineered or
-	// vendor-proprietary wire formats spoken by certain providers. A provider
-	// carrying one of these is registered for discovery and account management,
-	// but only becomes routable once a dedicated connector for the dialect
-	// lands. The default registry skips creating connectors for dialects it
-	// cannot yet drive.
-	DialectKiro        Dialect = "kiro"         // AWS CodeWhisperer eventstream
-	DialectGeminiCLI   Dialect = "gemini_cli"   // Google CloudCode internal
-	DialectVertex      Dialect = "vertex"       // Vertex AI (SA-authenticated)
-	DialectCursor      Dialect = "cursor"       // Cursor connect-proto
-	DialectAntigravity Dialect = "antigravity"  // Antigravity CloudCode
-	DialectCommandCode Dialect = "command_code" // Command Code generate API
-	DialectQoder       Dialect = "qoder"        // Qoder COSY-signed inference
-	DialectMimoFree    Dialect = "mimo_free"    // Xiaomi MiMo free tier (bootstrap JWT)
-	DialectWebCookie   Dialect = "web_cookie"   // browser-session cookie providers
+	// Provider-specific upstream dialects kept for Gemini OAuth-backed providers.
+	DialectGeminiCLI   Dialect = "gemini_cli"  // Google CloudCode internal
+	DialectAntigravity Dialect = "antigravity" // Antigravity CloudCode
 )
 
 // ChatRequest is the canonical, dialect-independent representation of a chat
@@ -94,7 +80,7 @@ type Tool struct {
 
 // RequestMetadata is router-internal context attached during the pipeline.
 type RequestMetadata struct {
-	// ClientKind is the detected calling tool (claude-code, cursor, codex, ...).
+	// ClientKind is the detected calling tool.
 	ClientKind string
 	// SourceDialect is the wire format the client used.
 	SourceDialect Dialect
@@ -107,12 +93,10 @@ type RequestMetadata struct {
 	// pipeline so audit log rows can be correlated with usage records.
 	RequestID string
 	// Provider is the resolved upstream provider alias (openai, anthropic, ...).
-	// Populated by the gateway after dispatcher target resolution; used by the
-	// guardrails resolver for provider-scoped policy lookup.
+	// Populated by the gateway after dispatcher target resolution.
 	Provider string
 	// ChainID is the routing chain id when the request was routed through one
-	// (empty for direct provider/model targeting). Used by the guardrails
-	// resolver for chain-scoped policy lookup.
+	// (empty for direct provider/model targeting).
 	ChainID string
 	// ContextAffinityKey is a privacy-safe, stable conversation/session key used
 	// to keep account routing and provider-side session/cache IDs sticky across

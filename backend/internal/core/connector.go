@@ -69,7 +69,7 @@ type Credentials struct {
 
 	// Proxy config (resolved from proxy pool at dispatch time).
 	ProxyURL    string // HTTP/HTTPS/SOCKS proxy URL
-	RelayURL    string // vercel/cloudflare/deno relay URL (mutually exclusive with ProxyURL)
+	RelayURL    string // relay URL (mutually exclusive with ProxyURL)
 	NoProxy     string // comma-separated bypass hosts
 	StrictProxy bool   // fail request when proxy unreachable
 }

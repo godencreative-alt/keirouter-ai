@@ -12,34 +12,21 @@ import {
   Layers3,
   Save,
   Settings as SettingsIcon,
-  Shield,
 } from "lucide-react";
 import {
   api,
   type APIKey,
-  type GuardrailPolicyConfig,
   type Plan,
 } from "../lib/api";
 import { useToast } from "../components/Toast";
-import { GuardrailEditor } from "../components/GuardrailEditor";
 import { ModelAccessList, ModelMultiSelect } from "../components/ModelSelect";
-import {
-  Badge,
-  Button,
-  Card,
-  CardHeader,
-  EmptyState,
-  Spinner,
-  TabBar,
-  Toggle,
-} from "../components/ui";
+import { Badge, Button, Card, CardHeader, EmptyState, Spinner, TabBar } from "../components/ui";
 
 type Tab = "general" | "models" | "guardrails";
 
 const TABS = [
   { value: "general" as const, label: "General", icon: SettingsIcon },
   { value: "models" as const, label: "Models", icon: Cpu },
-  { value: "guardrails" as const, label: "Guardrails", icon: Shield },
 ];
 
 function useHashTab(defaultTab: Tab): [Tab, (t: Tab) => void] {
@@ -147,7 +134,6 @@ export function KeyDetailPage() {
 
       {tab === "general" && <GeneralTab apiKey={key} />}
       {tab === "models" && <ModelsTab apiKey={key} plan={plan} plansLoading={plans.isLoading} />}
-      {tab === "guardrails" && <GuardrailsTab apiKey={key} />}
     </div>
   );
 }
@@ -295,154 +281,5 @@ function ModelsTab({ apiKey, plan, plansLoading }: { apiKey: APIKey; plan?: Plan
         )}
       </div>
     </Card>
-  );
-}
-
-function enabledDetectors(config: GuardrailPolicyConfig | undefined) {
-  if (!config) return [];
-  return [
-    ["PII", config.pii?.enabled],
-    ["Prompt injection", config.injection?.enabled],
-    ["Topics", config.topics?.enabled],
-    ["Toxicity", config.toxicity?.enabled],
-    ["Bias", config.bias?.enabled],
-  ].filter((entry): entry is [string, true] => entry[1] === true).map(([name]) => name);
-}
-
-function GuardrailsTab({ apiKey }: { apiKey: APIKey }) {
-  const qc = useQueryClient();
-  const toast = useToast();
-  const policies = useQuery({
-    queryKey: ["guardrails", "apikey"],
-    queryFn: () => api.listGuardrails("apikey"),
-  });
-  const effective = useQuery({
-    queryKey: ["guardrails", "effective", apiKey.id],
-    queryFn: () => api.effectiveGuardrail({ apikey: apiKey.id }),
-  });
-  const existing = policies.data?.guardrails.find((policy) => policy.scope_id === apiKey.id);
-  const [config, setConfig] = useState<GuardrailPolicyConfig>({});
-  const [enabled, setEnabled] = useState(true);
-  const [editing, setEditing] = useState(false);
-
-  useEffect(() => {
-    if (existing) {
-      setConfig(existing.config ?? {});
-      setEnabled(existing.enabled);
-    } else if (!policies.isLoading) {
-      setConfig({});
-      setEnabled(true);
-      setEditing(false);
-    }
-  }, [existing?.id, existing?.updated_at, policies.isLoading]);
-
-  const dirty = existing
-    ? enabled !== existing.enabled || JSON.stringify(config) !== JSON.stringify(existing.config ?? {})
-    : editing && Object.keys(config).length > 0;
-
-  const save = useMutation({
-    mutationFn: () => existing
-      ? api.updateGuardrail(existing.id, { enabled, config })
-      : api.createGuardrail({ scope: "apikey", scope_id: apiKey.id, name: `Guardrails for ${apiKey.name}`, enabled, config }),
-    onSuccess: async () => {
-      await Promise.all([
-        qc.invalidateQueries({ queryKey: ["guardrails"] }),
-        qc.invalidateQueries({ queryKey: ["guardrails", "effective", apiKey.id] }),
-      ]);
-      setEditing(false);
-      toast.success("Key guardrails saved", enabled ? "The per-key override is active." : "The override is saved but currently paused.");
-    },
-    onError: (error) => toast.error("Guardrail save failed", error instanceof Error ? error.message : "Please try again."),
-  });
-
-  const remove = useMutation({
-    mutationFn: () => api.deleteGuardrail(existing!.id),
-    onSuccess: async () => {
-      await Promise.all([
-        qc.invalidateQueries({ queryKey: ["guardrails"] }),
-        qc.invalidateQueries({ queryKey: ["guardrails", "effective", apiKey.id] }),
-      ]);
-      setConfig({});
-      setEnabled(true);
-      setEditing(false);
-      toast.success("Override removed", "This key now inherits the upstream guardrail policy.");
-    },
-    onError: (error) => toast.error("Override removal failed", error instanceof Error ? error.message : "Please try again."),
-  });
-
-  if (policies.isLoading) return <Spinner />;
-  if (policies.isError) {
-    return (
-      <Card>
-        <EmptyState title="Unable to load key guardrails" hint="The existing override could not be verified. Retry before making changes." />
-        <div className="flex justify-center pb-8">
-          <Button variant="ghost" onClick={() => policies.refetch()}>Retry</Button>
-        </div>
-      </Card>
-    );
-  }
-
-  const activeEffective = enabledDetectors(effective.data?.policy);
-  return (
-    <div className="space-y-4">
-      <Card>
-        <CardHeader
-          title="Per-key guardrails"
-          description="Add a key-specific layer only when this key needs different protection from upstream policies."
-          action={!editing ? (
-            <Button variant="ghost" onClick={() => setEditing(true)}>{existing ? "Edit override" : "Create override"}</Button>
-          ) : (
-            <div className="flex items-center gap-2">
-              {existing && (
-                <Button variant="danger" onClick={() => { if (confirm("Remove this per-key override? The key will inherit upstream policies.")) remove.mutate(); }} disabled={remove.isPending}>Remove</Button>
-              )}
-              <Button onClick={() => save.mutate()} disabled={save.isPending || !dirty}>
-                <Save className="h-4 w-4" />
-                {save.isPending ? "Saving…" : "Save override"}
-              </Button>
-            </div>
-          )}
-        />
-        <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
-          <div className="flex items-center gap-3">
-            <div className={`h-2.5 w-2.5 rounded-full ${existing && enabled ? "bg-emerald-500" : "bg-ink-300 dark:bg-ink-600"}`} />
-            <div>
-              <p className="text-sm font-semibold">{existing ? (enabled ? "Override active" : "Override paused") : editing ? "New override" : "Inherited policy"}</p>
-              <p className="mt-0.5 text-xs text-[var(--text-muted)]">{existing ? "Changes here take priority for this API key." : editing ? "Configure detectors, test the policy, then save." : "Global, provider, model, and chain policies continue to apply."}</p>
-            </div>
-          </div>
-          {editing && (
-            <label className="flex min-h-10 items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--bg-subtle)] px-3 text-sm font-medium">
-              Apply this override
-              <Toggle checked={enabled} onChange={setEnabled} />
-            </label>
-          )}
-        </div>
-      </Card>
-
-      {editing && <GuardrailEditor value={config} onChange={setConfig} compact />}
-
-      <Card>
-        <CardHeader title="Effective protection" description="The final policy after all applicable guardrail layers are merged." />
-        <div className="p-4 sm:p-5">
-          {effective.isLoading ? (
-            <Spinner />
-          ) : effective.isError ? (
-            <p className="text-sm text-red-600 dark:text-red-400">Unable to load the effective policy.</p>
-          ) : (
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-center gap-2">
-                {activeEffective.length > 0 ? activeEffective.map((name) => <Badge key={name} tone="success">{name}</Badge>) : <Badge tone="neutral">No detectors active</Badge>}
-                <span className="text-xs text-[var(--text-muted)]">{activeEffective.length} active detector{activeEffective.length === 1 ? "" : "s"}</span>
-              </div>
-              <details className="rounded-xl border border-[var(--border)] bg-[var(--bg-subtle)]">
-                <summary className="flex min-h-10 cursor-pointer items-center px-4 text-sm font-medium text-[var(--text)]">View merged configuration</summary>
-                <pre className="max-h-72 overflow-auto border-t border-[var(--border)] px-4 py-3 text-[11px] leading-5 text-[var(--text-muted)]">{JSON.stringify(effective.data?.policy ?? {}, null, 2)}</pre>
-              </details>
-            </div>
-          )}
-        </div>
-      </Card>
-    </div>
   );
 }

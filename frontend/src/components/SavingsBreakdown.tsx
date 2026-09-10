@@ -28,7 +28,6 @@ function prettyClient(id: string): string {
     "claude-code": "Claude Code",
     "kilo-code": "Kilo Code",
     "roo-code": "Roo Code",
-    cursor: "Cursor",
     codex: "Codex",
     cline: "Cline",
     copilot: "Copilot",
@@ -52,15 +51,11 @@ function clientIcon(id: string): string | undefined {
     "claude-code": "claude",
     "kilo-code": "kilocode",
     "roo-code": "roo",
-    cursor: "cursor",
     codex: "codex",
     cline: "cline",
     copilot: "copilot",
     opencode: "opencode",
     droid: "droid",
-    kiro: "kiro",
-    qoder: "qoder",
-    commandcode: "commandcode",
   };
   const file = map[id];
   return file ? `/providers/${file}.png` : undefined;

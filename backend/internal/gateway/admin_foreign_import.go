@@ -943,38 +943,10 @@ func normalizeOmniPayload(doc map[string]json.RawMessage) map[string]json.RawMes
 
 // ── helpers ──────────────────────────────────────────────────────────
 
-// psdKeyRemap maps 9router providerSpecificData keys to the KeiRouter metadata
-// keys each provider's connector reads from creds.Extra. 9router and KeiRouter
-// diverge on naming for a few providers (kiro stores authMethod/region without
-// the "kiro_" prefix; cursor uses machineId). Without this remap, imported
-// kiro accounts can't refresh tokens or fetch quota because the connector
-// looks for kiro_auth_method / kiro_region and finds auth_method / region.
-var psdKeyRemap = map[string]map[string]string{
-	"kiro": {
-		"authMethod":    "kiro_auth_method",
-		"region":        "kiro_region",
-		"profileArn":    "kiro_profile_arn",
-		"clientId":      "kiro_client_id",
-		"clientSecret":  "kiro_client_secret",
-		"tokenEndpoint": "kiro_token_endpoint",
-		"scope":         "kiro_scope",
-		"scopes":        "kiro_scope",
-	},
-	"cursor": {
-		"machineId": "machine_id",
-		"ghostMode": "ghost_mode",
-	},
-	"qoder": {
-		"userId":    "user_id",
-		"machineId": "machine_id",
-	},
-}
-
 // psdToMetadata converts a 9router providerSpecificData map into KeiRouter
 // account metadata. Keys are normalized from camelCase to snake_case so that
 // provider-specific fields land on the keys connectors read from creds.Extra.
-// Provider-specific overrides (psdKeyRemap) take precedence over the generic
-// camelCase conversion. Proxy-related keys are dropped because KeiRouter
+// Proxy-related keys are dropped because KeiRouter
 // models per-account proxying via ProxyPoolID, not metadata.
 func psdToMetadata(provider string, psd map[string]any) map[string]string {
 	meta := map[string]string{}
@@ -989,7 +961,6 @@ func psdToMetadata(provider string, psd map[string]any) map[string]string {
 		"proxyPoolId":            true,
 		"vercelRelayUrl":         true,
 	}
-	remap := psdKeyRemap[provider]
 	for k, v := range psd {
 		if skip[k] {
 			continue
@@ -997,12 +968,6 @@ func psdToMetadata(provider string, psd map[string]any) map[string]string {
 		s := strVal(v)
 		if s == "" {
 			continue
-		}
-		if remap != nil {
-			if mapped, ok := remap[k]; ok {
-				meta[mapped] = s
-				continue
-			}
 		}
 		meta[camelToSnake(k)] = s
 	}

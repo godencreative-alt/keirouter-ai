@@ -108,260 +108,6 @@ func openaiStreamChunk(delta string) string {
 }
 
 // ---------------------------------------------------------------------------
-// Kiro Provider Tests (AWS EventStream binary protocol)
-// ---------------------------------------------------------------------------
-
-func TestKiro_Chat_Sonnet(t *testing.T) {
-	// Mock the Kiro/CodeWhisperer endpoint returning a binary EventStream.
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		require.Equal(t, "application/vnd.amazon.eventstream", r.Header.Get("Accept"))
-		require.Equal(t, "AmazonCodeWhispererStreamingService.GenerateAssistantResponse", r.Header.Get("X-Amz-Target"))
-		require.NotEmpty(t, r.Header.Get("Authorization"))
-
-		w.Header().Set("Content-Type", "application/vnd.amazon.eventstream")
-		writeEventStream(w,
-			buildEventStreamFrame("assistantResponseEvent", []byte(`{"content":"Hello from Kiro Sonnet"}`)),
-			buildEventStreamFrame("messageStopEvent", []byte(`{}`)),
-		)
-	}))
-	defer srv.Close()
-
-	c := NewKiro("kiro", srv.URL)
-	req := &core.ChatRequest{
-		Model:  "claude-sonnet-4.5",
-		Stream: false,
-		Messages: []core.Message{
-			{Role: core.RoleUser, Content: []core.ContentPart{{Type: core.PartText, Text: "hello"}}},
-		},
-	}
-	resp, err := c.Chat(context.Background(), req, core.Credentials{AccessToken: "test-token"})
-	require.NoError(t, err)
-	require.Equal(t, "Hello from Kiro Sonnet", resp.Message.TextContent())
-	require.Equal(t, core.FinishStop, resp.FinishReason)
-}
-
-func TestKiro_Chat_Sonnet_Thinking(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/vnd.amazon.eventstream")
-		writeEventStream(w,
-			buildEventStreamFrame("reasoningContentEvent", []byte(`{"text":"Let me think..."}`)),
-			buildEventStreamFrame("assistantResponseEvent", []byte(`{"content":"Here is my answer"}`)),
-			buildEventStreamFrame("messageStopEvent", []byte(`{}`)),
-		)
-	}))
-	defer srv.Close()
-
-	c := NewKiro("kiro", srv.URL)
-	req := &core.ChatRequest{
-		Model:  "claude-sonnet-4.5-thinking",
-		Stream: false,
-		Messages: []core.Message{
-			{Role: core.RoleUser, Content: []core.ContentPart{{Type: core.PartText, Text: "think about this"}}},
-		},
-	}
-	resp, err := c.Chat(context.Background(), req, core.Credentials{AccessToken: "test-token"})
-	require.NoError(t, err)
-	require.Equal(t, "Here is my answer", resp.Message.TextContent())
-	// Verify thinking content is present.
-	var thinking string
-	for _, part := range resp.Message.Content {
-		if part.Type == core.PartThinking {
-			thinking += part.Text
-		}
-	}
-	require.Equal(t, "Let me think...", thinking)
-}
-
-func TestKiro_Stream_Sonnet(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/vnd.amazon.eventstream")
-		writeEventStream(w,
-			buildEventStreamFrame("assistantResponseEvent", []byte(`{"content":"He"}`)),
-			buildEventStreamFrame("assistantResponseEvent", []byte(`{"content":"llo"}`)),
-			buildEventStreamFrame("messageStopEvent", []byte(`{}`)),
-		)
-	}))
-	defer srv.Close()
-
-	c := NewKiro("kiro", srv.URL)
-	req := &core.ChatRequest{
-		Model:  "claude-sonnet-4.5",
-		Stream: true,
-		Messages: []core.Message{
-			{Role: core.RoleUser, Content: []core.ContentPart{{Type: core.PartText, Text: "hello"}}},
-		},
-	}
-	ch, err := c.Stream(context.Background(), req, core.Credentials{AccessToken: "test-token"}, core.StreamConfig{})
-	require.NoError(t, err)
-
-	var text string
-	var finished bool
-	for chunk := range ch {
-		switch chunk.Type {
-		case core.ChunkText:
-			text += chunk.Delta
-		case core.ChunkFinish:
-			finished = true
-		case core.ChunkError:
-			t.Fatalf("unexpected stream error: %v", chunk.Err)
-		}
-	}
-	require.Equal(t, "Hello", text)
-	require.True(t, finished)
-}
-
-func TestKiro_Stream_ToolUse(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/vnd.amazon.eventstream")
-		writeEventStream(w,
-			buildEventStreamFrame("toolUseEvent", []byte(`{"toolUseId":"call-1","name":"read_file","input":{"path":"/test.go"}}`)),
-			buildEventStreamFrame("messageStopEvent", []byte(`{}`)),
-		)
-	}))
-	defer srv.Close()
-
-	c := NewKiro("kiro", srv.URL)
-	req := &core.ChatRequest{
-		Model:  "claude-sonnet-4.5-agentic",
-		Stream: true,
-		Messages: []core.Message{
-			{Role: core.RoleUser, Content: []core.ContentPart{{Type: core.PartText, Text: "read the file"}}},
-		},
-	}
-	ch, err := c.Stream(context.Background(), req, core.Credentials{AccessToken: "test-token"}, core.StreamConfig{})
-	require.NoError(t, err)
-
-	var hasTool bool
-	var toolName string
-	var finishReason core.FinishReason
-	for chunk := range ch {
-		switch chunk.Type {
-		case core.ChunkToolCall:
-			if chunk.ToolCall != nil && chunk.ToolCall.Name != "" {
-				hasTool = true
-				toolName = chunk.ToolCall.Name
-			}
-		case core.ChunkFinish:
-			finishReason = chunk.FinishReason
-		case core.ChunkError:
-			t.Fatalf("unexpected stream error: %v", chunk.Err)
-		}
-	}
-	require.True(t, hasTool, "expected tool call chunk")
-	require.Equal(t, "read_file", toolName)
-	require.Equal(t, core.FinishToolCalls, finishReason)
-}
-
-func TestKiro_Chat_UsageMetrics(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/vnd.amazon.eventstream")
-		writeEventStream(w,
-			buildEventStreamFrame("assistantResponseEvent", []byte(`{"content":"ok"}`)),
-			buildEventStreamFrame("metricsEvent", []byte(`{"inputTokens":10,"outputTokens":5}`)),
-			buildEventStreamFrame("messageStopEvent", []byte(`{}`)),
-		)
-	}))
-	defer srv.Close()
-
-	c := NewKiro("kiro", srv.URL)
-	req := &core.ChatRequest{
-		Model:  "claude-sonnet-4.5",
-		Stream: false,
-		Messages: []core.Message{
-			{Role: core.RoleUser, Content: []core.ContentPart{{Type: core.PartText, Text: "hi"}}},
-		},
-	}
-	resp, err := c.Chat(context.Background(), req, core.Credentials{AccessToken: "test-token"})
-	require.NoError(t, err)
-	require.Equal(t, 10, resp.Usage.PromptTokens)
-	require.Equal(t, 5, resp.Usage.CompletionTokens)
-	require.Equal(t, 15, resp.Usage.TotalTokens)
-}
-
-func TestKiro_Chat_AuthError(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusUnauthorized)
-		fmt.Fprint(w, `{"message":"Unauthorized"}`)
-	}))
-	defer srv.Close()
-
-	c := NewKiro("kiro", srv.URL)
-	req := &core.ChatRequest{
-		Model:  "claude-sonnet-4.5",
-		Stream: false,
-		Messages: []core.Message{
-			{Role: core.RoleUser, Content: []core.ContentPart{{Type: core.PartText, Text: "hi"}}},
-		},
-	}
-	_, err := c.Chat(context.Background(), req, core.Credentials{AccessToken: "bad-token"})
-	require.Error(t, err)
-
-	pe := core.AsProviderError(err)
-	require.Equal(t, core.ErrAuth, pe.Kind)
-	require.Equal(t, "kiro", pe.Provider)
-	require.True(t, pe.Fallbackable())
-}
-
-func TestKiro_Chat_RateLimit(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Retry-After", "60")
-		w.WriteHeader(http.StatusTooManyRequests)
-		fmt.Fprint(w, `{"message":"Rate limit exceeded"}`)
-	}))
-	defer srv.Close()
-
-	c := NewKiro("kiro", srv.URL)
-	req := &core.ChatRequest{
-		Model:  "claude-sonnet-4.5",
-		Stream: false,
-		Messages: []core.Message{
-			{Role: core.RoleUser, Content: []core.ContentPart{{Type: core.PartText, Text: "hi"}}},
-		},
-	}
-	_, err := c.Chat(context.Background(), req, core.Credentials{AccessToken: "test-token"})
-	require.Error(t, err)
-
-	pe := core.AsProviderError(err)
-	require.Equal(t, core.ErrRateLimit, pe.Kind)
-	require.True(t, pe.Fallbackable())
-}
-
-func TestKiro_Validate_NoToken(t *testing.T) {
-	c := NewKiro("kiro", "http://unused")
-	err := c.Validate(context.Background(), core.Credentials{})
-	require.Error(t, err)
-	require.Contains(t, err.Error(), "no access token")
-}
-
-func TestKiro_Validate_Success(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		require.Contains(t, r.URL.Path, "ListAvailableModels")
-		require.NotEmpty(t, r.Header.Get("Authorization"))
-		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprint(w, `{"models":[{"modelId":"auto","modelName":"Auto"}]}`)
-	}))
-	defer srv.Close()
-
-	// The Validate function hits the q.us-east-1.amazonaws.com endpoint, so we
-	// need to use a custom base URL override via creds. Since Validate hardcodes
-	// its own URL, we test the token-presence path only.
-	c := NewKiro("kiro", srv.URL)
-	// Validate will fail against the mock (different URL), but we can verify it
-	// at least attempts the call with a non-empty token.
-	err := c.Validate(context.Background(), core.Credentials{AccessToken: "test-token"})
-	// The call will fail because Validate uses a hardcoded AWS URL, not srv.URL.
-	// This is expected — we're testing the token-presence guard works.
-	if err != nil {
-		require.Contains(t, err.Error(), "validation failed")
-	}
-}
-
-func TestKiro_Dialect(t *testing.T) {
-	c := NewKiro("kiro", "http://unused")
-	require.Equal(t, core.DialectKiro, c.Dialect())
-}
-
-// ---------------------------------------------------------------------------
 // Antigravity Provider Tests (CloudCode/Gemini protocol)
 // ---------------------------------------------------------------------------
 
@@ -793,7 +539,7 @@ func TestXiaomiMiMo_Chat_MultipleModels(t *testing.T) {
 					{Role: core.RoleUser, Content: []core.ContentPart{{Type: core.PartText, Text: "hi"}}},
 				},
 			}
-			resp, err := c.Chat(context.Background(), req, core.Credentials{APIKey: "test-key"})
+			resp, err := c.Chat(context.Background(), req, core.Credentials{APIKey: "test-api-key"})
 			require.NoError(t, err)
 			require.Equal(t, expectedText, resp.Message.TextContent())
 		})
@@ -863,7 +609,7 @@ func TestXiaomiMiMo_Chat_AuthError(t *testing.T) {
 			{Role: core.RoleUser, Content: []core.ContentPart{{Type: core.PartText, Text: "hi"}}},
 		},
 	}
-	_, err := c.Chat(context.Background(), req, core.Credentials{APIKey: "bad-key"})
+	_, err := c.Chat(context.Background(), req, core.Credentials{APIKey: "test-api-key"})
 	require.Error(t, err)
 
 	pe := core.AsProviderError(err)
@@ -888,7 +634,7 @@ func TestXiaomiMiMo_Chat_RateLimit(t *testing.T) {
 			{Role: core.RoleUser, Content: []core.ContentPart{{Type: core.PartText, Text: "hi"}}},
 		},
 	}
-	_, err := c.Chat(context.Background(), req, core.Credentials{APIKey: "test-key"})
+	_, err := c.Chat(context.Background(), req, core.Credentials{APIKey: "test-api-key"})
 	require.Error(t, err)
 
 	pe := core.AsProviderError(err)
@@ -912,7 +658,7 @@ func TestXiaomiMiMo_Chat_BadRequest(t *testing.T) {
 			{Role: core.RoleUser, Content: []core.ContentPart{{Type: core.PartText, Text: "hi"}}},
 		},
 	}
-	_, err := c.Chat(context.Background(), req, core.Credentials{APIKey: "test-key"})
+	_, err := c.Chat(context.Background(), req, core.Credentials{APIKey: "test-api-key"})
 	require.Error(t, err)
 
 	pe := core.AsProviderError(err)
@@ -938,7 +684,7 @@ func TestChat_ModelNotFound400(t *testing.T) {
 			{Role: core.RoleUser, Content: []core.ContentPart{{Type: core.PartText, Text: "hi"}}},
 		},
 	}
-	_, err := c.Chat(context.Background(), req, core.Credentials{APIKey: "test-key"})
+	_, err := c.Chat(context.Background(), req, core.Credentials{APIKey: "test-api-key"})
 	require.Error(t, err)
 
 	pe := core.AsProviderError(err)
@@ -956,7 +702,7 @@ func TestXiaomiMiMo_Validate(t *testing.T) {
 	defer srv.Close()
 
 	c := NewOpenAICompatible("xiaomi-mimo", srv.URL)
-	err := c.Validate(context.Background(), core.Credentials{APIKey: "test-key"})
+	err := c.Validate(context.Background(), core.Credentials{APIKey: "test-api-key"})
 	require.NoError(t, err)
 }
 
@@ -968,7 +714,7 @@ func TestXiaomiMiMo_Validate_BadKey(t *testing.T) {
 	defer srv.Close()
 
 	c := NewOpenAICompatible("xiaomi-mimo", srv.URL)
-	err := c.Validate(context.Background(), core.Credentials{APIKey: "bad-key"})
+	err := c.Validate(context.Background(), core.Credentials{APIKey: "test-api-key"})
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "validation failed")
 }
@@ -1023,16 +769,17 @@ func TestXiaomiTokenPlan_Chat(t *testing.T) {
 
 func TestRegistry_HasAllThreeProviders(t *testing.T) {
 	r := DefaultRegistry()
-	for _, id := range []string{"kiro", "antigravity", "xiaomi-mimo", "xiaomi-tokenplan"} {
+	for _, id := range []string{"antigravity", "xiaomi-mimo", "xiaomi-tokenplan"} {
 		require.True(t, r.Has(id), "registry should have connector for %q", id)
 	}
+	// Stripped providers must be gone.
+	require.False(t, r.Has("kiro"), "kiro must be stripped")
 }
 
 func TestRegistry_ProviderDialects(t *testing.T) {
 	r := DefaultRegistry()
 
 	cases := map[string]core.Dialect{
-		"kiro":             core.DialectKiro,
 		"antigravity":      core.DialectAntigravity,
 		"xiaomi-mimo":      core.DialectOpenAI,
 		"xiaomi-tokenplan": core.DialectOpenAI,
@@ -1045,17 +792,18 @@ func TestRegistry_ProviderDialects(t *testing.T) {
 }
 
 func TestCatalog_HasProviderSpecs(t *testing.T) {
-	for _, id := range []string{"kiro", "antigravity", "xiaomi-mimo", "xiaomi-tokenplan"} {
+	for _, id := range []string{"antigravity", "xiaomi-mimo", "xiaomi-tokenplan"} {
 		spec, ok := SpecByID(id)
 		require.True(t, ok, "catalog should have spec for %q", id)
 		require.NotEmpty(t, spec.DisplayName, "provider %q should have a display name", id)
 		require.NotEmpty(t, spec.Alias, "provider %q should have an alias", id)
 	}
+	_, ok := SpecByID("kiro")
+	require.False(t, ok, "kiro must be stripped from catalog")
 }
 
 func TestCatalog_AliasResolution(t *testing.T) {
 	cases := map[string]string{
-		"kr":   "kiro",
 		"ag":   "antigravity",
 		"mimo": "xiaomi-mimo",
 		"mmtp": "xiaomi-tokenplan",
@@ -1069,7 +817,6 @@ func TestCatalog_AliasResolution(t *testing.T) {
 
 func TestModelsForProvider_ThreeProviders(t *testing.T) {
 	cases := map[string][]string{
-		"kiro":             {"auto", "auto-thinking", "claude-sonnet-4.5", "claude-sonnet-4.5-thinking", "claude-sonnet-4.5-agentic", "claude-sonnet-4.5-thinking-agentic"},
 		"xiaomi-mimo":      {"mimo-v2.5-pro", "mimo-v2.5", "mimo-v2-omni", "mimo-v2-flash"},
 		"xiaomi-tokenplan": {"mimo-v2.5-pro", "mimo-v2.5", "mimo-v2-pro", "mimo-v2-omni"},
 	}
@@ -1092,9 +839,6 @@ func TestFindModel_ThreeProviders(t *testing.T) {
 		provider string
 		model    string
 	}{
-		{"kiro", "claude-sonnet-4.5"},
-		{"kiro", "claude-sonnet-4.5-thinking"},
-		{"kiro", "auto"},
 		{"xiaomi-mimo", "mimo-v2.5-pro"},
 		{"xiaomi-mimo", "mimo-v2-flash"},
 		{"xiaomi-tokenplan", "mimo-v2.5-pro"},

@@ -3,7 +3,7 @@ package connectors
 import "github.com/mydisha/keirouter/backend/internal/core"
 
 // RegionOption describes one selectable region for a provider that has
-// region-based endpoints (e.g. Xiaomi Token Plan SGP/CN/AMS).
+// region-based endpoints.
 type RegionOption struct {
 	ID      string `json:"id"`
 	Label   string `json:"label"`
@@ -50,7 +50,7 @@ type ProviderSpec struct {
 	InputPerM  float64
 	OutputPerM float64
 	// Regions lists selectable endpoint regions for providers with region-based
-	// URLs (e.g. Xiaomi Token Plan). When set, the dashboard shows a region
+	// URLs. When set, the dashboard shows a region
 	// dropdown instead of a free-text base URL field.
 	Regions []RegionOption `json:"regions,omitempty"`
 	// DefaultRegion is the pre-selected region id when Regions is non-empty.
@@ -66,22 +66,18 @@ func llm(extra ...core.ServiceKind) []core.ServiceKind {
 }
 
 // Catalog returns the built-in provider specs. It covers: free OAuth
-// providers, free-tier providers, OAuth providers, the
-// large API-key provider set, and dedicated media providers (image, STT, TTS,
-// web search, web fetch, embeddings).
+// providers, free-tier providers, OAuth providers, and OpenAI/Anthropic/Gemini-compatible API-key providers.
 //
 // Dialect determines which connector backs a provider. Providers whose upstream
 // dialect KeiRouter does not yet drive natively remain in the catalog for
 // discovery and account management, but are not routable until a dedicated
 // connector lands.
 func Catalog() []ProviderSpec {
-	built := append(append(append(append(append(
+	built := append(append(append(
 		pinnedProviders(),
 		freeProviders()...),
-		freeTierProviders()...),
 		oauthProviders()...),
-		apiKeyProviders()...),
-		mediaProviders()...)
+		apiKeyProviders()...)
 	// Append user-defined dynamic provider instances so they participate in
 	// discovery, account management, and provider/alias resolution.
 	return append(built, dynamicSpecs()...)
@@ -101,27 +97,10 @@ func pinnedProviders() []ProviderSpec {
 func freeProviders() []ProviderSpec {
 	risk := "Uses a subscription/OAuth session not licensed for proxy use. Account may be restricted. Use at your own risk."
 	return []ProviderSpec{
-		{ID: "kiro", DisplayName: "Kiro AI", Alias: "kr", Dialect: core.DialectKiro,
-			BaseURL:  "https://runtime.us-east-1.kiro.dev/generateAssistantResponse",
-			AuthKind: "oauth", AuthModes: []string{"oauth", "api_key"}, ServiceKinds: llm(),
-			Color: "#FF6B35", Website: "https://kiro.dev", Deprecated: true, Notice: risk,
-			SkipValidation: true},
-
 		{ID: "gemini-cli", DisplayName: "Gemini CLI", Alias: "gc", Dialect: core.DialectGeminiCLI,
 			BaseURL:  "https://cloudcode-pa.googleapis.com/v1internal",
 			AuthKind: "oauth", AuthModes: []string{"oauth"}, ServiceKinds: llm(),
 			Color: "#4285F4", Website: "https://github.com/google-gemini/gemini-cli", Deprecated: true, Notice: risk},
-		{ID: "qoder", DisplayName: "Qoder", Alias: "qd", Dialect: core.DialectQoder,
-			BaseURL:  "https://api3.qoder.sh/algo/api/v2/service/pro/sse/agent_chat_generation",
-			AuthKind: "oauth", AuthModes: []string{"oauth", "api_key"}, ServiceKinds: llm(),
-			Color: "#EC4899", Website: "https://qoder.com", APIKeyURL: "https://qoder.com/account/integrations",
-			Deprecated: true, Notice: risk},
-	}
-}
-
-// freeTierProviders offer a free tier but may require an account or API key.
-func freeTierProviders() []ProviderSpec {
-	return []ProviderSpec{
 		{ID: "openrouter", DisplayName: "OpenRouter", Alias: "openrouter", Dialect: core.DialectOpenAI,
 			BaseURL: "https://openrouter.ai/api/v1", AuthKind: "api_key",
 			ServiceKinds: llm(core.ServiceEmbedding, core.ServiceImageToText), Color: "#F97316",
@@ -131,12 +110,6 @@ func freeTierProviders() []ProviderSpec {
 			BaseURL: "https://integrate.api.nvidia.com/v1", AuthKind: "api_key",
 			ServiceKinds: llm(core.ServiceTTS, core.ServiceEmbedding), Color: "#76B900",
 			Website: "https://developer.nvidia.com/nim", APIKeyURL: "https://build.nvidia.com/settings/api-keys"},
-		{ID: "ollama", DisplayName: "Ollama Cloud", Alias: "ollama", Dialect: core.DialectOllama,
-			BaseURL: "https://ollama.com", AuthKind: "api_key", ServiceKinds: llm(),
-			Color: "#111111", Website: "https://ollama.com", APIKeyURL: "https://ollama.com/settings/keys"},
-		{ID: "ollama-local", DisplayName: "Ollama Local", Alias: "ollama-local", Dialect: core.DialectOllama,
-			BaseURL: "http://localhost:11434", AuthKind: "none", AuthModes: []string{"none"}, ServiceKinds: llm(),
-			Color: "#111111", Website: "https://ollama.com"},
 		{ID: "vllm", DisplayName: "vLLM", Alias: "vllm", Dialect: core.DialectOpenAI,
 			BaseURL: "http://localhost:8000/v1", AuthKind: "none", AuthModes: []string{"none", "api_key"},
 			ServiceKinds: llm(core.ServiceEmbedding), Color: "#FA5C1D",
@@ -146,24 +119,9 @@ func freeTierProviders() []ProviderSpec {
 			BaseURL: "https://generativelanguage.googleapis.com/v1beta", AuthKind: "api_key",
 			ServiceKinds: llm(core.ServiceEmbedding, core.ServiceImage, core.ServiceSearch, core.ServiceTTS, core.ServiceSTT, core.ServiceImageToText),
 			Color:        "#4285F4", Website: "https://ai.google.dev", APIKeyURL: "https://aistudio.google.com/app/apikey"},
-		{ID: "vertex", DisplayName: "Vertex AI", Alias: "vx", Dialect: core.DialectVertex,
-			BaseURL: "https://aiplatform.googleapis.com", AuthKind: "oauth", AuthModes: []string{"oauth"}, ServiceKinds: llm(core.ServiceImageToText),
-			Color: "#4285F4", Website: "https://cloud.google.com/vertex-ai", Hidden: true},
-		{ID: "vertex-partner", DisplayName: "Vertex Partner", Alias: "vxp", Dialect: core.DialectVertex,
-			BaseURL: "https://aiplatform.googleapis.com", AuthKind: "oauth", AuthModes: []string{"oauth"}, ServiceKinds: llm(),
-			Color: "#34A853", Website: "https://cloud.google.com/vertex-ai/generative-ai/docs/partner-models/use-partner-models", Hidden: true},
-		{ID: "cloudflare-ai", DisplayName: "Cloudflare", Alias: "cf", Dialect: core.DialectOpenAI,
-			BaseURL: "https://api.cloudflare.com/client/v4/accounts/{accountId}/ai/v1", AuthKind: "api_key",
-			ServiceKinds: llm(core.ServiceImage), Color: "#F38020",
-			Website: "https://developers.cloudflare.com/workers-ai/", APIKeyURL: "https://dash.cloudflare.com/profile/api-tokens",
-			Notice: "Workers AI free tier. Requires a Cloudflare API token and Account ID."},
 		{ID: "byteplus", DisplayName: "BytePlus ModelArk", Alias: "bpm", Dialect: core.DialectOpenAI,
 			BaseURL: "https://ark.ap-southeast.bytepluses.com/api/coding/v3", AuthKind: "api_key", ServiceKinds: llm(),
 			Color: "#2563EB", Website: "https://console.byteplus.com/ark"},
-		{ID: "mimo-free", DisplayName: "MiMo Free", Alias: "mf", Dialect: core.DialectMimoFree,
-			BaseURL: mimoFreeDefaultBase, AuthKind: "none", AuthModes: []string{"none"}, ServiceKinds: llm(),
-			Color: "#FF6900", Website: "https://xiaomimimo.com",
-			Notice: "Free MiMo models via anonymous bootstrap JWT. No API key required. Rate limits apply."},
 	}
 }
 
@@ -177,42 +135,6 @@ func oauthProviders() []ProviderSpec {
 		{ID: "antigravity", DisplayName: "Antigravity", Alias: "ag", Dialect: core.DialectAntigravity,
 			BaseURL: "https://daily-cloudcode-pa.googleapis.com", AuthKind: "oauth", AuthModes: []string{"oauth"}, ServiceKinds: llm(),
 			Color: "#F59E0B", Website: "https://antigravity.google", Deprecated: true, Notice: risk},
-		{ID: "codex", DisplayName: "OpenAI Codex", Alias: "cx", Dialect: core.DialectOpenAIResponses,
-			BaseURL: "https://chatgpt.com/backend-api/codex/responses", AuthKind: "oauth", AuthModes: []string{"oauth"},
-			ServiceKinds: llm(core.ServiceImage), Color: "#3B82F6", Website: "https://chatgpt.com/codex", Deprecated: true, Notice: risk},
-		{ID: "github", DisplayName: "GitHub Copilot", Alias: "gh", Dialect: core.DialectOpenAI,
-			BaseURL: "https://api.githubcopilot.com", AuthKind: "oauth", AuthModes: []string{"oauth"},
-			ServiceKinds: llm(core.ServiceEmbedding), Color: "#333333", Website: "https://github.com/features/copilot", Deprecated: true, Notice: risk},
-		{ID: "cursor", DisplayName: "Cursor IDE", Alias: "cu", Dialect: core.DialectCursor,
-			BaseURL: "https://api2.cursor.sh", AuthKind: "oauth", AuthModes: []string{"oauth"}, ServiceKinds: llm(),
-			Color: "#00D4AA", Website: "https://cursor.com"},
-		{ID: "kilocode", DisplayName: "Kilo Code", Alias: "kc", Dialect: core.DialectOpenAI,
-			BaseURL: "https://api.kilo.ai/api/openrouter", AuthKind: "oauth", AuthModes: []string{"oauth"}, ServiceKinds: llm(),
-			Color: "#FF6B35", Website: "https://kilocode.ai"},
-		{ID: "cline", DisplayName: "Cline", Alias: "cl", Dialect: core.DialectOpenAI,
-			BaseURL: "https://api.cline.bot/api/v1", AuthKind: "oauth", AuthModes: []string{"oauth"}, ServiceKinds: llm(),
-			Color: "#5B9BD5", Website: "https://cline.bot"},
-		{ID: "qwen", DisplayName: "Qwen Code", Alias: "qwen", Dialect: core.DialectOpenAI,
-			BaseURL: "https://portal.qwen.ai/v1/chat/completions", AuthKind: "oauth", AuthModes: []string{"oauth"}, ServiceKinds: llm(),
-			Color: "#615CED", Website: "https://chat.qwen.ai", Deprecated: true, Notice: risk},
-		{ID: "iflow", DisplayName: "iFlow", Alias: "iflow", Dialect: core.DialectOpenAI,
-			BaseURL: "https://apis.iflow.cn/v1/chat/completions", AuthKind: "oauth", AuthModes: []string{"oauth", "api_key"}, ServiceKinds: llm(),
-			Color: "#2563EB", Website: "https://iflow.cn", Deprecated: true, Notice: risk},
-		{ID: "kimi-coding", DisplayName: "Kimi Coding", Alias: "kimi-coding", Dialect: core.DialectAnthropic,
-			BaseURL: "https://api.kimi.com/coding/v1", AuthKind: "oauth", AuthModes: []string{"oauth", "api_key"}, ServiceKinds: llm(),
-			Color: "#1E3A8A", Website: "https://kimi.moonshot.cn", Deprecated: true, Notice: risk},
-		{ID: "kimchi", DisplayName: "Kimchi", Alias: "kimchi", Dialect: core.DialectOpenAI,
-			BaseURL: "https://llm.kimchi.dev/openai/v1", AuthKind: "oauth", AuthModes: []string{"oauth"}, ServiceKinds: llm(core.ServiceImageToText),
-			Color: "#FF521D", Website: "https://kimchi.dev", Deprecated: true, Notice: risk},
-		{ID: "codebuddy", DisplayName: "CodeBuddy", Alias: "cb", Dialect: core.DialectOpenAI,
-			BaseURL: "https://copilot.tencent.com/v2/chat/completions", AuthKind: "oauth", AuthModes: []string{"oauth", "api_key"}, ServiceKinds: llm(),
-			Color: "#006EFF", Website: "https://copilot.tencent.com", Deprecated: true, Notice: risk},
-		{ID: "clinepass", DisplayName: "ClinePass", Alias: "clinepass", Dialect: core.DialectOpenAI,
-			BaseURL: "https://api.cline.bot/api/v1", AuthKind: "oauth", AuthModes: []string{"oauth", "api_key"}, ServiceKinds: llm(),
-			Color: "#5B9BD5", Website: "https://cline.bot"},
-		{ID: "grok-cli", DisplayName: "Grok CLI (Grok Build)", Alias: "gcli", Dialect: core.DialectOpenAIResponses,
-			BaseURL: "https://cli-chat-proxy.grok.com/v1/responses", AuthKind: "oauth", AuthModes: []string{"oauth"}, ServiceKinds: llm(),
-			Color: "#1DA1F2", Website: "https://x.ai", Deprecated: true, Notice: risk, SkipValidation: true},
 	}
 }
 
@@ -280,11 +202,6 @@ func apiKeyProviders() []ProviderSpec {
 		{ID: "azure", DisplayName: "Azure OpenAI", Alias: "azure", Dialect: core.DialectOpenAI,
 			BaseURL: "", AuthKind: "api_key", ServiceKinds: llm(), Color: "#0078D4",
 			Website: "https://azure.microsoft.com/en-us/products/ai-services/openai-service"},
-		{ID: "commandcode", DisplayName: "Command Code", Alias: "cmc", Dialect: core.DialectCommandCode,
-			BaseURL:  "https://api.commandcode.ai/alpha/generate",
-			AuthKind: "api_key", AuthModes: []string{"oauth", "api_key"}, ServiceKinds: llm(),
-			Color: "#000000", Website: "https://commandcode.ai", APIKeyURL: "https://commandcode.ai/studio",
-			Notice: "Use your Command Code API key from commandcode.ai/studio or run `cmd login` to get a CLI token. CLI subscriptions (Go, Pro, Max, Ultra) are supported."},
 		{ID: "groq", DisplayName: "Groq", Alias: "groq", Dialect: core.DialectOpenAI,
 			BaseURL: "https://api.groq.com/openai/v1", AuthKind: "api_key", ServiceKinds: llm(core.ServiceSTT, core.ServiceImageToText),
 			Color: "#F55036", Website: "https://groq.com", APIKeyURL: "https://console.groq.com/keys",
@@ -337,17 +254,6 @@ func apiKeyProviders() []ProviderSpec {
 			BaseURL: "https://gitlab.com/api/v4", AuthKind: "api_key", ServiceKinds: llm(),
 			Color: "#FC6D26", Website: "https://gitlab.com", Hidden: true,
 			Notice: "Connect with a GitLab personal access token (Bearer) scoped for Duo."},
-		// Browser-session cookie providers. Connected by pasting a session cookie
-		// from the provider's web app. The web_cookie dialect has no connector
-		// yet, so these are discovery/account-management only until one lands.
-		{ID: "grok-web", DisplayName: "Grok Web (Subscription)", Alias: "gw", Dialect: core.DialectWebCookie,
-			BaseURL: "https://grok.com", AuthKind: "cookie", AuthModes: []string{"cookie"}, ServiceKinds: llm(),
-			Color: "#1DA1F2", Website: "https://grok.com", SkipValidation: true,
-			Notice: "Paste your sso= cookie value from grok.com."},
-		{ID: "perplexity-web", DisplayName: "Perplexity Web (Pro/Max)", Alias: "pw", Dialect: core.DialectWebCookie,
-			BaseURL: "https://www.perplexity.ai", AuthKind: "cookie", AuthModes: []string{"cookie"}, ServiceKinds: llm(),
-			Color: "#20808D", Website: "https://www.perplexity.ai", SkipValidation: true,
-			Notice: "Paste your __Secure-next-auth.session-token cookie value from perplexity.ai."},
 		{ID: "agentrouter", DisplayName: "AgentRouter", Alias: "ar", Dialect: core.DialectOpenAI,
 			BaseURL: "https://agentrouter.org/v1", AuthKind: "api_key", ServiceKinds: llm(),
 			Color: "#10B981", Website: "https://agentrouter.org",
@@ -447,136 +353,6 @@ func apiKeyProviders() []ProviderSpec {
 		{ID: "featherless", DisplayName: "Featherless", Alias: "fl", Dialect: core.DialectOpenAI,
 			BaseURL: "https://api.featherless.ai/v1", AuthKind: "api_key", ServiceKinds: llm(),
 			Color: "#111827", Website: "https://featherless.ai", APIKeyURL: "https://featherless.ai/account/api-keys"},
-		{ID: "perplexity-agent", DisplayName: "Perplexity Agent", Alias: "pa", Dialect: core.DialectOpenAIResponses,
-			BaseURL: "https://api.perplexity.ai/v1/responses", AuthKind: "api_key",
-			ServiceKinds: llm(core.ServiceSearch), Color: "#20808D",
-			Website: "https://www.perplexity.ai", APIKeyURL: "https://www.perplexity.ai/settings/api",
-			Notice: "Agent API exposes many upstream models through one OpenAI-compatible Responses API."},
-		{ID: "mmf", DisplayName: "MMF", Alias: "mmf", Dialect: core.DialectOpenAI,
-			BaseURL: "https://api.xiaomimimo.com/api/free-ai/openai", AuthKind: "none", AuthModes: []string{"none"},
-			ServiceKinds: llm(), Color: "#6366F1", Website: "https://xiaomimimo.com",
-			Hidden: true, SkipValidation: true, Notice: "Free MiMo endpoint. No API key required."},
-		// Generic compatible endpoints are now in pinnedProviders().
-	}
-}
-
-// mediaProviders serve non-LLM kinds: embeddings, image, STT, TTS, web search,
-// and web fetch. They are driven by the dedicated media connectors.
-func mediaProviders() []ProviderSpec {
-	return []ProviderSpec{
-		// Speech-to-text.
-		{ID: "deepgram", DisplayName: "Deepgram", Alias: "dg", Dialect: core.DialectOpenAI,
-			BaseURL: "https://api.deepgram.com/v1", AuthKind: "api_key", ServiceKinds: []core.ServiceKind{core.ServiceSTT, core.ServiceTTS},
-			Color: "#13EF93", Website: "https://deepgram.com", APIKeyURL: "https://console.deepgram.com/api-keys"},
-		{ID: "assemblyai", DisplayName: "AssemblyAI", Alias: "aai", Dialect: core.DialectOpenAI,
-			BaseURL: "https://api.assemblyai.com/v2", AuthKind: "api_key", ServiceKinds: []core.ServiceKind{core.ServiceSTT},
-			Color: "#0062FF", Website: "https://assemblyai.com", APIKeyURL: "https://www.assemblyai.com/app/api-keys"},
-		// Text-to-speech.
-		{ID: "elevenlabs", DisplayName: "ElevenLabs", Alias: "el", Dialect: core.DialectOpenAI,
-			BaseURL: "https://api.elevenlabs.io/v1", AuthKind: "api_key", ServiceKinds: []core.ServiceKind{core.ServiceTTS},
-			Color: "#6C47FF", Website: "https://elevenlabs.io", APIKeyURL: "https://elevenlabs.io/app/settings/api-keys"},
-		{ID: "inworld", DisplayName: "Inworld TTS", Alias: "inworld", Dialect: core.DialectOpenAI,
-			BaseURL: "https://api.inworld.ai/tts/v1", AuthKind: "api_key", ServiceKinds: []core.ServiceKind{core.ServiceTTS},
-			Color: "#FF6B6B", Website: "https://inworld.ai", APIKeyURL: "https://platform.inworld.ai/api-keys"},
-		{ID: "cartesia", DisplayName: "Cartesia", Alias: "cartesia", Dialect: core.DialectOpenAI,
-			BaseURL: "https://api.cartesia.ai", AuthKind: "api_key", ServiceKinds: []core.ServiceKind{core.ServiceTTS},
-			Color: "#FF4F8B", Website: "https://cartesia.ai", APIKeyURL: "https://play.cartesia.ai/keys", Hidden: true},
-		{ID: "playht", DisplayName: "PlayHT", Alias: "playht", Dialect: core.DialectOpenAI,
-			BaseURL: "https://api.play.ht/api/v2", AuthKind: "api_key", ServiceKinds: []core.ServiceKind{core.ServiceTTS},
-			Color: "#00B4D8", Website: "https://play.ht", APIKeyURL: "https://play.ht/studio/api-access", Hidden: true},
-		{ID: "aws-polly", DisplayName: "AWS Polly", Alias: "polly", Dialect: core.DialectOpenAI,
-			BaseURL: "https://polly.us-east-1.amazonaws.com/v1", AuthKind: "api_key", ServiceKinds: []core.ServiceKind{core.ServiceTTS},
-			Color: "#FF9900", Website: "https://aws.amazon.com/polly/", SkipValidation: true,
-			Notice: "Use AWS Secret Access Key as API key; set the access key id and region in metadata."},
-		{ID: "huggingface", DisplayName: "HuggingFace", Alias: "hf", Dialect: core.DialectOpenAI,
-			BaseURL: "https://api-inference.huggingface.co/models", AuthKind: "api_key",
-			ServiceKinds: []core.ServiceKind{core.ServiceImage, core.ServiceTTS, core.ServiceSTT},
-			Color:        "#FFD21E", Website: "https://huggingface.co", APIKeyURL: "https://huggingface.co/settings/tokens", SkipValidation: true},
-		{ID: "google-tts", DisplayName: "Google TTS", Alias: "google-tts", Dialect: core.DialectOpenAI,
-			BaseURL: "", AuthKind: "none", AuthModes: []string{"none"}, ServiceKinds: []core.ServiceKind{core.ServiceTTS},
-			Color: "#4285F4", Website: "https://cloud.google.com/text-to-speech", SkipValidation: true},
-		{ID: "edge-tts", DisplayName: "Edge TTS", Alias: "edge-tts", Dialect: core.DialectOpenAI,
-			BaseURL: "", AuthKind: "none", AuthModes: []string{"none"}, ServiceKinds: []core.ServiceKind{core.ServiceTTS},
-			Color: "#0078D4", Website: "https://learn.microsoft.com/azure/ai-services/speech-service/", SkipValidation: true},
-		{ID: "local-device", DisplayName: "Local Device", Alias: "local-device", Dialect: core.DialectOpenAI,
-			BaseURL: "", AuthKind: "none", AuthModes: []string{"none"}, ServiceKinds: []core.ServiceKind{core.ServiceTTS},
-			Color: "#64748B", Website: "", SkipValidation: true},
-		{ID: "coqui", DisplayName: "Coqui TTS", Alias: "coqui", Dialect: core.DialectOpenAI,
-			BaseURL: "http://localhost:5002/api/tts", AuthKind: "none", AuthModes: []string{"none"}, ServiceKinds: []core.ServiceKind{core.ServiceTTS},
-			Color: "#10B981", Website: "https://github.com/coqui-ai/TTS", Hidden: true, SkipValidation: true},
-		{ID: "tortoise", DisplayName: "Tortoise TTS", Alias: "tortoise", Dialect: core.DialectOpenAI,
-			BaseURL: "http://localhost:5000/api/tts", AuthKind: "none", AuthModes: []string{"none"}, ServiceKinds: []core.ServiceKind{core.ServiceTTS},
-			Color: "#7C3AED", Website: "https://github.com/neonbjb/tortoise-tts", Hidden: true, SkipValidation: true},
-		// Image generation.
-		{ID: "nanobanana", DisplayName: "NanoBanana API", Alias: "nb", Dialect: core.DialectOpenAI,
-			BaseURL: "https://api.nanobananaapi.ai/v1", AuthKind: "api_key", ServiceKinds: []core.ServiceKind{core.ServiceImage},
-			Color: "#FFD700", Website: "https://nanobananaapi.ai", APIKeyURL: "https://nanobananaapi.ai/dashboard"},
-		{ID: "fal-ai", DisplayName: "Fal.ai", Alias: "fal", Dialect: core.DialectOpenAI,
-			BaseURL: "https://api.fal.ai/v1", AuthKind: "api_key", ServiceKinds: []core.ServiceKind{core.ServiceImage},
-			Color: "#2563EB", Website: "https://fal.ai", APIKeyURL: "https://fal.ai/dashboard/keys"},
-		{ID: "stability-ai", DisplayName: "Stability AI", Alias: "stability", Dialect: core.DialectOpenAI,
-			BaseURL: "https://api.stability.ai", AuthKind: "api_key", ServiceKinds: []core.ServiceKind{core.ServiceImage},
-			Color: "#8B5CF6", Website: "https://stability.ai", APIKeyURL: "https://platform.stability.ai/account/keys"},
-		{ID: "black-forest-labs", DisplayName: "Black Forest Labs", Alias: "bfl", Dialect: core.DialectOpenAI,
-			BaseURL: "https://api.bfl.ai/v1", AuthKind: "api_key", ServiceKinds: []core.ServiceKind{core.ServiceImage},
-			Color: "#111827", Website: "https://blackforestlabs.ai"},
-		{ID: "recraft", DisplayName: "Recraft", Alias: "recraft", Dialect: core.DialectOpenAI,
-			BaseURL: "https://external.api.recraft.ai/v1", AuthKind: "api_key", ServiceKinds: []core.ServiceKind{core.ServiceImage},
-			Color: "#EC4899", Website: "https://recraft.ai", APIKeyURL: "https://www.recraft.ai/profile/api"},
-		{ID: "topaz", DisplayName: "Topaz", Alias: "topaz", Dialect: core.DialectOpenAI,
-			BaseURL: "https://api.topazlabs.com/v1", AuthKind: "api_key", ServiceKinds: []core.ServiceKind{core.ServiceImage},
-			Color: "#059669", Website: "https://topazlabs.com", APIKeyURL: "https://topazlabs.com/account", SkipValidation: true},
-		{ID: "runwayml", DisplayName: "Runway ML", Alias: "runway", Dialect: core.DialectOpenAI,
-			BaseURL: "https://api.dev.runwayml.com/v1", AuthKind: "api_key", ServiceKinds: []core.ServiceKind{core.ServiceImage},
-			Color: "#000000", Website: "https://runwayml.com", APIKeyURL: "https://dev.runwayml.com", SkipValidation: true},
-		{ID: "sdwebui", DisplayName: "SD WebUI", Alias: "sdwebui", Dialect: core.DialectOpenAI,
-			BaseURL: "http://localhost:7860", AuthKind: "none", AuthModes: []string{"none"}, ServiceKinds: []core.ServiceKind{core.ServiceImage},
-			Color: "#FF7043", Website: "https://github.com/AUTOMATIC1111/stable-diffusion-webui", SkipValidation: true},
-		{ID: "comfyui", DisplayName: "ComfyUI", Alias: "comfyui", Dialect: core.DialectOpenAI,
-			BaseURL: "http://localhost:8188", AuthKind: "none", AuthModes: []string{"none"}, ServiceKinds: []core.ServiceKind{core.ServiceImage},
-			Color: "#4CAF50", Website: "https://github.com/comfyanonymous/ComfyUI", SkipValidation: true},
-		// Embeddings.
-		{ID: "voyage-ai", DisplayName: "Voyage AI", Alias: "voyage", Dialect: core.DialectOpenAI,
-			BaseURL: "https://api.voyageai.com/v1", AuthKind: "api_key", ServiceKinds: []core.ServiceKind{core.ServiceEmbedding},
-			Color: "#0EA5E9", Website: "https://www.voyageai.com", APIKeyURL: "https://dash.voyageai.com/api-keys"},
-		{ID: "jina-ai", DisplayName: "Jina AI", Alias: "jina", Dialect: core.DialectOpenAI,
-			BaseURL: "https://api.jina.ai/v1", AuthKind: "api_key", ServiceKinds: []core.ServiceKind{core.ServiceEmbedding},
-			Color: "#2563EB", Website: "https://jina.ai", APIKeyURL: "https://jina.ai/?sui=apikey"},
-		// Web search.
-		{ID: "tavily", DisplayName: "Tavily", Alias: "tavily", Dialect: core.DialectOpenAI,
-			BaseURL: "https://api.tavily.com", AuthKind: "api_key", ServiceKinds: []core.ServiceKind{core.ServiceSearch, core.ServiceFetch},
-			Color: "#5B21B6", Website: "https://tavily.com", APIKeyURL: "https://app.tavily.com/home"},
-		{ID: "brave-search", DisplayName: "Brave Search", Alias: "brave", Dialect: core.DialectOpenAI,
-			BaseURL: "https://api.search.brave.com/res/v1", AuthKind: "api_key", ServiceKinds: []core.ServiceKind{core.ServiceSearch},
-			Color: "#FB542B", Website: "https://brave.com/search/api", APIKeyURL: "https://api-dashboard.search.brave.com/app/keys"},
-		{ID: "serper", DisplayName: "Serper", Alias: "serper", Dialect: core.DialectOpenAI,
-			BaseURL: "https://google.serper.dev", AuthKind: "api_key", ServiceKinds: []core.ServiceKind{core.ServiceSearch},
-			Color: "#4F46E5", Website: "https://serper.dev", APIKeyURL: "https://serper.dev/api-key"},
-		{ID: "exa", DisplayName: "Exa", Alias: "exa", Dialect: core.DialectOpenAI,
-			BaseURL: "https://api.exa.ai", AuthKind: "api_key", ServiceKinds: []core.ServiceKind{core.ServiceSearch, core.ServiceFetch},
-			Color: "#2563EB", Website: "https://exa.ai", APIKeyURL: "https://dashboard.exa.ai/api-keys"},
-		{ID: "searxng", DisplayName: "SearXNG", Alias: "searxng", Dialect: core.DialectOpenAI,
-			BaseURL: "http://localhost:8888", AuthKind: "none", AuthModes: []string{"none"}, ServiceKinds: []core.ServiceKind{core.ServiceSearch},
-			Color: "#3B82F6", Website: "https://docs.searxng.org", Hidden: true},
-		{ID: "google-pse", DisplayName: "Google PSE", Alias: "gpse", Dialect: core.DialectOpenAI,
-			BaseURL: "https://www.googleapis.com/customsearch/v1", AuthKind: "api_key", ServiceKinds: []core.ServiceKind{core.ServiceSearch},
-			Color: "#4285F4", Website: "https://programmablesearchengine.google.com", SkipValidation: true},
-		{ID: "linkup", DisplayName: "Linkup", Alias: "linkup", Dialect: core.DialectOpenAI,
-			BaseURL: "https://api.linkup.so/v1", AuthKind: "api_key", ServiceKinds: []core.ServiceKind{core.ServiceSearch},
-			Color: "#0EA5E9", Website: "https://linkup.so", APIKeyURL: "https://app.linkup.so/api-keys", SkipValidation: true, Hidden: true},
-		{ID: "searchapi", DisplayName: "SearchAPI", Alias: "searchapi", Dialect: core.DialectOpenAI,
-			BaseURL: "https://www.searchapi.io/api/v1", AuthKind: "api_key", ServiceKinds: []core.ServiceKind{core.ServiceSearch},
-			Color: "#0EA5A4", Website: "https://www.searchapi.io", APIKeyURL: "https://www.searchapi.io/dashboard", SkipValidation: true, Hidden: true},
-		{ID: "youcom", DisplayName: "You.com Search", Alias: "youcom", Dialect: core.DialectOpenAI,
-			BaseURL: "https://ydc-index.io/v1", AuthKind: "api_key", ServiceKinds: []core.ServiceKind{core.ServiceSearch},
-			Color: "#7C3AED", Website: "https://you.com", APIKeyURL: "https://api.you.com", SkipValidation: true, Hidden: true},
-		// Web fetch.
-		{ID: "firecrawl", DisplayName: "Firecrawl", Alias: "firecrawl", Dialect: core.DialectOpenAI,
-			BaseURL: "https://api.firecrawl.dev/v1", AuthKind: "api_key", ServiceKinds: []core.ServiceKind{core.ServiceFetch},
-			Color: "#F59E0B", Website: "https://firecrawl.dev", APIKeyURL: "https://www.firecrawl.dev/app/api-keys"},
-		{ID: "jina-reader", DisplayName: "Jina Reader", Alias: "jina-reader", Dialect: core.DialectOpenAI,
-			BaseURL: "https://r.jina.ai", AuthKind: "api_key", ServiceKinds: []core.ServiceKind{core.ServiceFetch},
-			Color: "#111111", Website: "https://jina.ai/reader", APIKeyURL: "https://jina.ai/?sui=apikey", Hidden: true},
 	}
 }
 

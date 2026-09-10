@@ -850,125 +850,6 @@ export interface SystemHistory {
   samples: SystemSample[];
 }
 
-// ============================================================================
-// Guardrails
-// ============================================================================
-
-export type GuardrailScope = "global" | "provider" | "model" | "chain" | "apikey";
-export type GuardrailAction = "allow" | "log_only" | "warn" | "mask" | "block";
-export type GuardrailSeverity = "low" | "medium" | "high";
-export type PIIStrategy = "redact" | "replace" | "mask" | "hash" | "block" | "anonymize";
-
-export interface PIIConfig {
-  enabled: boolean;
-  types?: string[];
-  strategy?: PIIStrategy;
-  min_score?: number;
-  scan_output?: boolean;
-  engine?: string;
-}
-
-export interface InjectionConfig {
-  enabled: boolean;
-  severity_threshold?: GuardrailSeverity;
-  action?: GuardrailAction;
-}
-
-export interface TopicsConfig {
-  enabled: boolean;
-  mode?: "allow" | "block";
-  topics?: string[];
-  action?: GuardrailAction;
-  engine?: "keyword" | "embedding";
-  similarity_threshold?: number;
-}
-
-export interface ToxicityConfig {
-  enabled: boolean;
-  categories?: string[];
-  threshold?: number;
-  action?: GuardrailAction;
-  engine?: "native" | "openai";
-}
-
-export interface BiasConfig {
-  enabled: boolean;
-  categories?: string[];
-  threshold?: number;
-  action?: GuardrailAction;
-}
-
-export interface GuardrailPolicyConfig {
-  enabled?: boolean;
-  pii?: PIIConfig;
-  injection?: InjectionConfig;
-  topics?: TopicsConfig;
-  toxicity?: ToxicityConfig;
-  bias?: BiasConfig;
-}
-
-export interface GuardrailPolicy {
-  id: string;
-  name: string;
-  scope: GuardrailScope;
-  scope_id: string;
-  enabled: boolean;
-  config: GuardrailPolicyConfig;
-  created_at: string;
-  updated_at: string;
-}
-
-export interface GuardrailFinding {
-  entity: string;
-  score: number;
-  start: number;
-  end: number;
-  original?: string;
-  redacted?: string;
-}
-
-export interface GuardrailDecision {
-  detector: string;
-  action: GuardrailAction;
-  severity?: GuardrailSeverity;
-  reason?: string;
-  findings?: GuardrailFinding[];
-  direction?: "inbound" | "outbound";
-}
-
-export interface GuardrailTestResult {
-  action: GuardrailAction;
-  reason: string;
-  decisions: GuardrailDecision[];
-}
-
-export interface GuardrailLogEntry {
-  id: string;
-  request_id: string;
-  api_key_id: string;
-  provider: string;
-  model: string;
-  chain_id: string;
-  detector: string;
-  direction: "inbound" | "outbound";
-  action: GuardrailAction;
-  severity: GuardrailSeverity | "";
-  reason: string;
-  findings: GuardrailFinding[] | null;
-  created_at: string;
-}
-
-export interface EffectiveGuardrail {
-  scope: {
-    tenant_id?: string;
-    provider?: string;
-    model?: string;
-    chain_id?: string;
-    apikey_id?: string;
-  };
-  policy: GuardrailPolicyConfig;
-}
-
 export interface UpdateInfo {
   current: string;
   latest: string;
@@ -1011,7 +892,6 @@ class APIError extends Error {
     this.status = status;
   }
 }
-
 // Default per-request timeout for admin API calls. Without an upper bound a
 // stalled backend leaves the fetch promise pending forever, so React Query
 // never transitions out of its loading state and the page spins indefinitely
@@ -1497,156 +1377,9 @@ export const api = {
   oauthPoll: (provider: string, deviceCode: string, label?: string) =>
     request<OAuthPollResult>("POST", `/oauth/${provider}/poll`, { device_code: deviceCode, label }),
 
-  // Kiro connect flow (AWS SSO OIDC device flows + import token). Mounted under
-  // /kiro (not /oauth/kiro) to avoid the chi /oauth/{provider} route collision.
-  kiroDeviceStart: (input: { method: "builder-id" | "idc"; start_url?: string; region?: string }) =>
-    request<DeviceCode>("POST", "/kiro/device-start", input),
-  kiroDevicePoll: (deviceCode: string, label?: string) =>
-    request<OAuthPollResult>("POST", "/kiro/device-poll", { device_code: deviceCode, label }),
-  kiroAPIKey: (apiKey: string, region?: string, label?: string) =>
-    request<{ id: string; provider: string }>("POST", "/kiro/api-key", {
-      api_key: apiKey,
-      region,
-      label,
-    }),
-  kiroImport: (refreshToken: string, label?: string) =>
-    request<{ id: string; provider: string }>("POST", "/kiro/import", {
-      refresh_token: refreshToken,
-      label,
-    }),
-  kiroImportCLIProxy: (json: string) =>
-    request<{ id: string; provider: string; email?: string }>("POST", "/kiro/import-cli-proxy", { json }),
-
-
-  // Qoder connect flow (PKCE device-token poll). Mounted under /qoder (not
-  // /oauth/qoder) to avoid the chi /oauth/{provider} route collision. The flow
-  // generates a PKCE pair + nonce locally, opens the Qoder account picker in
-  // the browser, then polls until the user authorizes.
-  qoderDeviceStart: () =>
-    request<DeviceCode>("POST", "/qoder/device-start", {}),
-  qoderDevicePoll: (deviceCode: string, label?: string) =>
-    request<OAuthPollResult>("POST", "/qoder/device-poll", { device_code: deviceCode, label }),
-
-  // KiloCode connect flow (custom device-auth). Mounted under /kilocode (not
-  // /oauth/kilocode) to avoid the chi /oauth/{provider} route collision.
-  kilocodeDeviceStart: () =>
-    request<DeviceCode>("POST", "/kilocode/device-start", {}),
-  kilocodeDevicePoll: (deviceCode: string, label?: string) =>
-    request<OAuthPollResult>("POST", "/kilocode/device-poll", { device_code: deviceCode, label }),
-
-  // CodeBuddy connect flow (browser-poll auth). Mounted under /codebuddy.
-  codebuddyAuthStart: () =>
-    request<DeviceCode>("POST", "/codebuddy/auth-start", {}),
-  codebuddyAuthPoll: (deviceCode: string, label?: string) =>
-    request<OAuthPollResult>("POST", "/codebuddy/auth-poll", { device_code: deviceCode, label }),
-
-  // Kimchi connect flow (browser-callback auth). Mounted under /kimchi.
-  kimchiAuthStart: () =>
-    request<DeviceCode>("POST", "/kimchi/auth-start", {}),
-  kimchiAuthPoll: (deviceCode: string, label?: string) =>
-    request<OAuthPollResult>("POST", "/kimchi/auth-poll", { device_code: deviceCode, label }),
-  kimchiCallbackSubmit: (state: string, token: string) =>
-    request<{ status: string }>("POST", "/kimchi/callback-submit", { state, token }),
-
-  // Cursor connect flow (import token from Cursor IDE). Mounted under /cursor.
-  cursorImport: (token: string, label?: string) =>
-    request<{ id: string; provider: string }>("POST", "/cursor/import", { token, label }),
-
-  // Command Code connect flow (import token from CLI or studio). Mounted under /commandcode.
-  commandcodeImport: (token: string, label?: string) =>
-    request<{ id: string; provider: string }>("POST", "/commandcode/import", { token, label }),
-
   // System monitoring.
   systemMonitor: () => request<SystemSnapshot>("GET", "/system"),
   systemHistory: () => request<SystemHistory>("GET", "/system/history"),
-
-  // Guardrails (content-safety policies).
-  listGuardrails: (scope?: GuardrailScope) =>
-    request<{ guardrails: GuardrailPolicy[] }>(
-      "GET",
-      scope ? `/guardrails?scope=${encodeURIComponent(scope)}` : "/guardrails",
-    ),
-  getGuardrail: (id: string) =>
-    request<GuardrailPolicy>("GET", `/guardrails/${id}`),
-  createGuardrail: (input: {
-    name?: string;
-    scope: GuardrailScope;
-    scope_id?: string;
-    enabled?: boolean;
-    config?: GuardrailPolicyConfig;
-  }) => request<GuardrailPolicy>("POST", "/guardrails", input),
-  updateGuardrail: (
-    id: string,
-    patch: { name?: string; enabled?: boolean; config?: GuardrailPolicyConfig },
-  ) => request<GuardrailPolicy>("PATCH", `/guardrails/${id}`, patch),
-  deleteGuardrail: (id: string) =>
-    request<void>("DELETE", `/guardrails/${id}`),
-  effectiveGuardrail: (params: {
-    provider?: string;
-    model?: string;
-    chain?: string;
-    apikey?: string;
-  }) => {
-    const qs = new URLSearchParams();
-    if (params.provider) qs.set("provider", params.provider);
-    if (params.model) qs.set("model", params.model);
-    if (params.chain) qs.set("chain", params.chain);
-    if (params.apikey) qs.set("apikey", params.apikey);
-    const suffix = qs.toString();
-    return request<EffectiveGuardrail>(
-      "GET",
-      `/guardrails/effective${suffix ? `?${suffix}` : ""}`,
-    );
-  },
-  listGuardrailEntities: () =>
-    request<{ entities: string[] }>("GET", "/guardrails/entities"),
-  listGuardrailLogs: (filter?: {
-    api_key_id?: string;
-    detector?: string;
-    action?: string;
-    limit?: number;
-  }) => {
-    const qs = new URLSearchParams();
-    if (filter?.api_key_id) qs.set("api_key_id", filter.api_key_id);
-    if (filter?.detector) qs.set("detector", filter.detector);
-    if (filter?.action) qs.set("action", filter.action);
-    if (filter?.limit) qs.set("limit", String(filter.limit));
-    const suffix = qs.toString();
-    return request<{ logs: GuardrailLogEntry[] }>(
-      "GET",
-      `/guardrails/logs${suffix ? `?${suffix}` : ""}`,
-    );
-  },
-  testGuardrail: (input: { text: string; config?: GuardrailPolicyConfig }) =>
-    request<GuardrailTestResult>("POST", "/guardrails/test", input),
-
-  listGuardrailTemplates: () =>
-    request<{ templates: GuardrailTemplate[] }>("GET", "/guardrails/templates"),
-
-  exportGuardrails: (scope?: string) =>
-    request<GuardrailBundle>(
-      "GET",
-      `/guardrails/export${scope ? `?scope=${encodeURIComponent(scope)}` : ""}`,
-    ),
-
-  importGuardrails: (bundle: GuardrailBundle) =>
-    request<{
-      imported: Array<{ name: string; scope: string; scope_id?: string }>;
-      skipped: Array<{ name: string; reason: string }>;
-    }>("POST", "/guardrails/import", bundle),
-
-  getGuardrailTenantFlags: () =>
-    request<{ allow_external_engines: boolean }>(
-      "GET",
-      "/guardrails/tenant-flags",
-    ),
-
-  putGuardrailTenantFlags: (flags: { allow_external_engines?: boolean }) =>
-    request<{ allow_external_engines: boolean }>(
-      "PUT",
-      "/guardrails/tenant-flags",
-      flags,
-    ),
 
   // ---- Actionable provider health dashboard ----
 
@@ -1860,25 +1593,6 @@ export interface HealthProbeResult {
   message: string;
 }
 
-export interface GuardrailTemplate {
-  id: string;
-  name: string;
-  description: string;
-  config: GuardrailPolicyConfig;
-}
-
-export interface GuardrailBundle {
-  version: number;
-  exported_at?: string;
-  policies: Array<{
-    name: string;
-    scope: string;
-    scope_id?: string;
-    enabled: boolean;
-    config: GuardrailPolicyConfig;
-  }>;
-}
-
 // ---- SSE usage stream --------------------------------------------------------
 
 export interface UsageEvent {
@@ -1928,51 +1642,6 @@ export function connectUsageStream(onEvent: (ev: UsageEvent) => void): () => voi
 
   connect();
 
-  return () => {
-    closed = true;
-    es?.close();
-  };
-}
-
-/**
- * Subscribe to the guardrails audit-log SSE stream. New rows arrive as they
- * land in the database (the AuditWriter publishes after each successful batch
- * insert). Returns a cleanup function that closes the connection.
- */
-export function connectGuardrailLogStream(
-  onEvent: (row: GuardrailLogEntry) => void,
-): () => void {
-  let es: EventSource | null = null;
-  let retryCount = 0;
-  const maxRetries = 10;
-  let closed = false;
-
-  function connect() {
-    if (closed) return;
-    es = new EventSource("/api/guardrails/logs/stream");
-    es.onopen = () => {
-      retryCount = 0;
-    };
-    es.onmessage = (msg) => {
-      try {
-        const row = JSON.parse(msg.data) as GuardrailLogEntry;
-        onEvent(row);
-      } catch {
-        /* ignore malformed events */
-      }
-    };
-    es.onerror = () => {
-      es?.close();
-      if (closed) return;
-      if (retryCount < maxRetries) {
-        const delay = Math.min(1000 * 2 ** retryCount, 30000);
-        setTimeout(connect, delay);
-        retryCount++;
-      }
-    };
-  }
-
-  connect();
   return () => {
     closed = true;
     es?.close();

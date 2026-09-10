@@ -305,19 +305,6 @@ func TestAnthropic_Validate_HTMLResponse(t *testing.T) {
 	require.Error(t, err)
 }
 
-func TestOllama_ValidateProbesTags(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		require.Equal(t, "/api/tags", r.URL.Path)
-		require.Equal(t, "Bearer ollama-key", r.Header.Get("Authorization"))
-		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprint(w, `{"models":[]}`)
-	}))
-	defer srv.Close()
-
-	c := NewOllama("ollama", srv.URL)
-	require.NoError(t, c.Validate(context.Background(), core.Credentials{APIKey: "ollama-key"}))
-}
-
 func TestRegistry_DefaultProviders(t *testing.T) {
 	reg := DefaultRegistry()
 	require.True(t, reg.Has("openai"))

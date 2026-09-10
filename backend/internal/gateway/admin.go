@@ -88,7 +88,6 @@ func (s *Server) mountAdmin(r chi.Router) {
 
 	r.Get("/proxy-pools", s.adminListProxyPools)
 	r.Post("/proxy-pools", s.adminCreateProxyPool)
-	r.Post("/proxy-pools/cloudflare-deploy", s.adminDeployCloudflareRelay)
 	r.Patch("/proxy-pools/{id}", s.adminUpdateProxyPool)
 	r.Delete("/proxy-pools/{id}", s.adminDeleteProxyPool)
 	r.Post("/proxy-pools/{id}/test", s.adminTestProxyPool)
@@ -133,8 +132,6 @@ func (s *Server) mountAdmin(r chi.Router) {
 	r.Post("/tunnel/tailscale-install", s.adminTailscaleInstall)
 
 	s.mountOAuth(r)
-	s.mountKiro(r)
-	s.mountCustomFlows(r)
 	s.mountCustomProviders(r)
 
 	s.mountCLITools(r)
@@ -148,8 +145,6 @@ func (s *Server) mountAdmin(r chi.Router) {
 	r.Get("/system/history", s.adminSystemHistory)
 	r.Get("/system/resources", s.adminSystemResourceHistory)
 
-	// Guardrails (content safety policies + audit log).
-	s.mountGuardrails(r)
 }
 
 const adminTenant = store.DefaultTenantID
@@ -3169,19 +3164,6 @@ func providerAccountMetadata(spec connectors.ProviderSpec, in providerMetadataIn
 	}
 
 	switch spec.ID {
-	case "cloudflare-ai":
-		accountID := strings.TrimSpace(in.AccountID)
-		if accountID == "" {
-			return nil, errors.New("account_id is required for Cloudflare Workers AI")
-		}
-		// OpenAICompatible resolves {accountId} placeholders from Extra.
-		meta["accountId"] = accountID
-	case "qoder":
-		// API-key connections to Qoder use a Personal Access Token (pt-*),
-		// which the connector exchanges for a short-lived COSY job token. Mark
-		// the auth method and mint a stable machine id for the COSY envelope.
-		meta["qoder_auth_method"] = "pat"
-		meta["machine_id"] = uuid.NewString()
 	case "azure":
 		endpoint := strings.TrimRight(strings.TrimSpace(in.AzureEndpoint), "/")
 		deployment := strings.TrimSpace(in.AzureDeployment)

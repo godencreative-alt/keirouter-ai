@@ -8,6 +8,12 @@ import (
 )
 
 func TestShouldRetryStreamRateLimit(t *testing.T) {
+	// After the GodenRouter strip the Kiro account-scope special case is
+	// gone: any fallbackable rate-limit within budget retries.
+	accountErr := &core.ProviderError{Kind: core.ErrRateLimit, Provider: "openai", RetryAfter: 2 * time.Second}
+	if !accountErr.Fallbackable() {
+		t.Fatal("rate limit must be fallbackable")
+	}
 	tests := []struct {
 		name       string
 		error      *core.ProviderError
@@ -17,17 +23,11 @@ func TestShouldRetryStreamRateLimit(t *testing.T) {
 		wantWait   time.Duration
 	}{
 		{
-			name:       "transient other provider",
+			name:       "transient rate limit",
 			error:      &core.ProviderError{Kind: core.ErrRateLimit, Provider: "openai", RetryAfter: 2 * time.Second},
 			waitBudget: 10 * time.Second,
 			want:       true,
 			wantWait:   2050 * time.Millisecond,
-		},
-		{
-			name:       "kiro account limit",
-			error:      &core.ProviderError{Kind: core.ErrRateLimit, Provider: "kiro", RetryAfter: 2 * time.Second},
-			waitBudget: 10 * time.Second,
-			want:       false,
 		},
 		{
 			name:       "explicit reset exceeds budget",

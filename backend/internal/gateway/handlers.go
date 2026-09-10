@@ -105,7 +105,7 @@ func (s *Server) handleAnthropicMessages(w http.ResponseWriter, r *http.Request)
 // handleAnthropicCountTokens serves /v1/messages/count_tokens. Anthropic
 // clients (notably Claude Code) call this before each /v1/messages turn to size
 // the context window. We do not forward it upstream — most OpenAI-dialect
-// providers (e.g. Xiaomi MiMo) have no equivalent endpoint and would return 405
+// providers have no equivalent endpoint and would return 405
 // — so we parse the request locally and return a heuristic estimate in the
 // Anthropic response shape: {"input_tokens": N}. The estimate uses the common
 // ~4 chars/token rule, which is accurate enough for client-side budgeting.
@@ -142,11 +142,6 @@ func estimateInputTokens(req *core.ChatRequest) int {
 	return core.EstimatePromptTokens(req)
 }
 
-// handleOpenAIResponses serves /v1/responses in the OpenAI Responses dialect
-// (Codex and Responses-native clients).
-func (s *Server) handleOpenAIResponses(w http.ResponseWriter, r *http.Request) {
-	s.handleChat(w, r, core.DialectOpenAIResponses)
-}
 
 // handleChat is the shared chat handler parameterized by the client dialect.
 func (s *Server) handleChat(w http.ResponseWriter, r *http.Request, dialect core.Dialect) {
@@ -211,10 +206,8 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request, dialect core
 		return
 	}
 
-	// Surface the first resolved provider into the routing metadata so the
-	// guardrails resolver can apply provider-scoped policies. The first
-	// target is the primary; fallback targets may differ but policy lookups
-	// happen once per request, before dispatch.
+	// Surface the first resolved provider into the routing metadata. The first
+	// target is the primary; fallback targets may differ.
 	if len(resolved.Targets) > 0 {
 		req.Metadata.Provider = resolved.Targets[0].Provider
 	}
@@ -380,11 +373,7 @@ func (s *Server) streamChat(w http.ResponseWriter, r *http.Request, codec transf
 		fmt.Sprintf("Streaming from %s/%s", result.Provider, result.Model),
 		fmt.Sprintf("Provider: %s\nModel:    %s\nAccount:  %s", result.Provider, result.Model, result.AccountID))
 
-	if req.Metadata.SourceDialect == core.DialectOllama {
-		w.Header().Set("Content-Type", "application/x-ndjson")
-	} else {
-		w.Header().Set("Content-Type", "text/event-stream")
-	}
+	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
 	w.Header().Set("X-KeiRouter-Provider", result.Provider)
@@ -397,9 +386,6 @@ func (s *Server) streamChat(w http.ResponseWriter, r *http.Request, codec transf
 	// no SSE output). NDJSON has no comment syntax, so Ollama clients are
 	// exempt.
 	heartbeatInterval := s.cfg.Server.StreamHeartbeatInterval
-	if req.Metadata.SourceDialect == core.DialectOllama {
-		heartbeatInterval = 0
-	}
 
 	// Direct stream path: frame SSE events without decoding normal payloads. This
 	// preserves the low-overhead path while replacing late in-band provider
@@ -633,9 +619,6 @@ func (e *streamWriteError) Unwrap() error { return e.err }
 // decoded; those are replaced with a dialect-compatible generic event.
 func copySanitizedStream(dst io.Writer, src io.Reader, dialect core.Dialect, flush func()) (int64, error) {
 	reader := bufio.NewReaderSize(src, 64*1024)
-	if dialect == core.DialectOllama {
-		return copySanitizedNDJSON(dst, reader, dialect, flush)
-	}
 
 	var event bytes.Buffer
 	var written int64
@@ -666,46 +649,6 @@ func copySanitizedStream(dst io.Writer, src io.Reader, dialect core.Dialect, flu
 			}
 		}
 		return written, nil
-	}
-}
-
-// copySanitizedNDJSON preserves Ollama's one-JSON-object-per-line framing.
-// ReadSlice avoids allocating for normal-sized lines; a buffer is used only
-// when an unusually large object spans the reader's bounded internal buffer.
-func copySanitizedNDJSON(dst io.Writer, reader *bufio.Reader, dialect core.Dialect, flush func()) (int64, error) {
-	var oversized bytes.Buffer
-	var written int64
-	for {
-		fragment, readErr := reader.ReadSlice('\n')
-		if oversized.Len() == 0 && !errors.Is(readErr, bufio.ErrBufferFull) {
-			if len(bytes.TrimSpace(fragment)) > 0 {
-				n, err := writeSanitizedFrame(dst, fragment, dialect, flush)
-				written += n
-				if err != nil {
-					return written, err
-				}
-			}
-		} else {
-			_, _ = oversized.Write(fragment)
-			if !errors.Is(readErr, bufio.ErrBufferFull) {
-				if len(bytes.TrimSpace(oversized.Bytes())) > 0 {
-					n, err := writeSanitizedFrame(dst, oversized.Bytes(), dialect, flush)
-					written += n
-					if err != nil {
-						return written, err
-					}
-				}
-				oversized.Reset()
-			}
-		}
-
-		if readErr == nil || errors.Is(readErr, bufio.ErrBufferFull) {
-			continue
-		}
-		if readErr == io.EOF {
-			return written, nil
-		}
-		return written, &streamReadError{err: readErr}
 	}
 }
 
@@ -790,11 +733,6 @@ func isProviderStreamError(event string) bool {
 }
 
 func streamErrorEvent(dialect core.Dialect, message string) []byte {
-	if dialect == core.DialectOllama {
-		body, _ := json.Marshal(map[string]any{"error": message})
-		return append(body, '\n')
-	}
-
 	var payload map[string]any
 	if dialect == core.DialectGemini {
 		payload = map[string]any{"error": map[string]any{

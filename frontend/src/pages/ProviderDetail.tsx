@@ -4,13 +4,6 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Plus, Trash2, Plug, X, Zap, ArrowUp, ArrowDown, CheckCircle, ToggleLeft, ToggleRight, Search, Route, AlertCircle, AlertTriangle, RefreshCw, Globe, Copy, Check, Upload, Loader2, XCircle, Layers, FileText, Download, ChevronDown, Clock3, Package } from "lucide-react";
 import { api, type DeviceCode, type OAuthProvider, type Provider, type ProviderModel, type Account, type ProxyPool, type UpstreamQuota, type ProviderRoutingSettings, type BulkAccountResult } from "../lib/api";
 import { ModelCapabilityIcons } from "../components/ModelCapabilityIcons";
-import { KiroConnectModal } from "../components/KiroConnectModal";
-import { QoderConnectModal } from "../components/QoderConnectModal";
-import { KilocodeConnectModal } from "../components/KilocodeConnectModal";
-import { CodebuddyConnectModal } from "../components/CodebuddyConnectModal";
-import { KimchiConnectModal } from "../components/KimchiConnectModal";
-import { CursorConnectModal } from "../components/CursorConnectModal";
-import { CommandCodeConnectModal } from "../components/CommandCodeConnectModal";
 import { CustomModelsSection } from "../components/CustomModelsSection";
 import { useToast } from "../components/Toast";
 import { parseKeys } from "../lib/bulk";
@@ -113,13 +106,6 @@ export function ProviderDetailPage() {
   const [azureOrganization, setAzureOrganization] = useState("");
   const [error, setError] = useState("");
   const [oauthOpen, setOauthOpen] = useState(false);
-  const [kiroOpen, setKiroOpen] = useState(false);
-  const [qoderOpen, setQoderOpen] = useState(false);
-  const [kilocodeOpen, setKilocodeOpen] = useState(false);
-  const [codebuddyOpen, setCodebuddyOpen] = useState(false);
-  const [kimchiOpen, setKimchiOpen] = useState(false);
-  const [cursorOpen, setCursorOpen] = useState(false);
-  const [commandcodeOpen, setCommandcodeOpen] = useState(false);
   const [addKeyOpen, setAddKeyOpen] = useState(false);
   const [bulkOpen, setBulkOpen] = useState(false);
   const [deleteProviderOpen, setDeleteProviderOpen] = useState(false);
@@ -455,15 +441,7 @@ export function ProviderDetailPage() {
       </Card>
     );
   }
-
-  const isKiro = provider.id === "kiro";
-  const isQoder = provider.id === "qoder";
-  const isKilocode = provider.id === "kilocode";
-  const isCodebuddy = provider.id === "codebuddy";
-  const isKimchi = provider.id === "kimchi";
-  const isCursor = provider.id === "cursor";
-  const isCommandCode = provider.id === "commandcode";
-  const hasCustomModal = isKiro || isQoder || isKilocode || isCodebuddy || isKimchi || isCursor || isCommandCode;
+  const hasCustomModal = false;
   const supportsManualConnect = !hasCustomModal && (
     provider.auth_modes.includes("api_key") ||
     provider.auth_modes.includes("none") ||
@@ -473,10 +451,9 @@ export function ProviderDetailPage() {
   // for Azure (each key needs its own endpoint + deployment, so there is no
   // shared config to bulk against) and for no-auth providers (nothing to bulk).
   const providerSupportsApiKey = provider.auth_modes.includes("api_key") || provider.auth_kind === "api_key";
-  // Qoder connects through a custom modal (so supportsManualConnect is false),
   // but its API-key mode accepts Personal Access Tokens that bulk-import cleanly
   // through the shared endpoint — surface the button for it too.
-  const supportsBulkUpload = (supportsManualConnect || isQoder) && providerSupportsApiKey && provider.id !== "azure";
+  const supportsBulkUpload = supportsManualConnect && providerSupportsApiKey && provider.id !== "azure";
   const enabledAccounts = myAccounts.filter((account) => !account.disabled).length;
   const activeModelCount = Math.max(0, modelList.length - disabledModelIds.size);
   const hasPrimaryConnect = hasCustomModal || !!oauthProvider || supportsManualConnect;
@@ -489,14 +466,7 @@ export function ProviderDetailPage() {
         ? "Enable provider"
         : "Add API key";
   const openPrimaryConnect = () => {
-    if (isKiro) setKiroOpen(true);
-    else if (isQoder) setQoderOpen(true);
-    else if (isKilocode) setKilocodeOpen(true);
-    else if (isCodebuddy) setCodebuddyOpen(true);
-    else if (isKimchi) setKimchiOpen(true);
-    else if (isCursor) setCursorOpen(true);
-    else if (isCommandCode) setCommandcodeOpen(true);
-    else if (oauthProvider) setOauthOpen(true);
+    if (oauthProvider) setOauthOpen(true);
     else if (supportsManualConnect) setAddKeyOpen(true);
   };
 
@@ -630,7 +600,7 @@ export function ProviderDetailPage() {
                 {supportsBulkUpload && (
                   <Button variant="ghost" onClick={() => setBulkOpen(true)}>
                     <Layers className="h-4 w-4" />
-                    {isQoder ? "Import tokens" : "Import keys"}
+                    Import keys
                   </Button>
                 )}
               </div>
@@ -953,13 +923,6 @@ export function ProviderDetailPage() {
 
         <ConnectModal provider={oauthProvider} onClose={() => setOauthOpen(false)} />
       )}
-      {kiroOpen && <KiroConnectModal onClose={() => setKiroOpen(false)} />}
-      {qoderOpen && <QoderConnectModal onClose={() => setQoderOpen(false)} />}
-      {kilocodeOpen && <KilocodeConnectModal onClose={() => setKilocodeOpen(false)} />}
-      {codebuddyOpen && <CodebuddyConnectModal onClose={() => setCodebuddyOpen(false)} />}
-      {kimchiOpen && <KimchiConnectModal onClose={() => setKimchiOpen(false)} />}
-      {cursorOpen && <CursorConnectModal onClose={() => setCursorOpen(false)} />}
-      {commandcodeOpen && <CommandCodeConnectModal onClose={() => setCommandcodeOpen(false)} />}
       {addKeyOpen && (
         <AddApiKeyModal
           provider={provider}
@@ -1348,7 +1311,7 @@ function AccountRow({
 
   const boundPool = pools.find((p) => p.id === a.proxy_pool_id);
   const [detailsOpen, setDetailsOpen] = useState(false);
-  const supportsQuota = a.provider === "kiro" || a.provider === "qoder";
+  const supportsQuota = false;
   const hasExpandableDetails = supportsQuota || a.provider === "codex";
   const accountQuota = useQuery({
     queryKey: ["account-quota", a.id],
@@ -1656,7 +1619,6 @@ function BulkAddKeysModal({ provider, onClose }: { provider: Provider; onClose: 
   const fileRef = useRef<HTMLInputElement>(null);
 
   const isCloudflare = provider.id === "cloudflare-ai";
-  const isQoder = provider.id === "qoder";
   const hasRegions = (provider.regions?.length ?? 0) > 0;
   // User-created custom provider instances already define a base URL, so keys
   // inherit it — no shared base URL input is needed here.
@@ -1667,10 +1629,9 @@ function BulkAddKeysModal({ provider, onClose }: { provider: Provider; onClose: 
   // Generic providers expose an optional shared base URL; region/Cloudflare
   // providers use their own dedicated control, and inherited-base-URL custom
   // instances need no input at all.
-  // Qoder PAT connections use Qoder's fixed endpoint, so hide the shared
   // base-URL input for a clean paste-only flow.
-  const showBaseURL = !hasRegions && !isCloudflare && !inheritsBaseURL && !isQoder;
-  const keyPlaceholder = isQoder ? "pt-..." : provider.id === "xai" ? "xai-..." : "sk-...";
+  const showBaseURL = !hasRegions && !isCloudflare && !inheritsBaseURL;
+  const keyPlaceholder = provider.id === "xai" ? "xai-..." : "sk-...";
 
   const parsed = useMemo(() => parseKeys(text), [text]);
   const validCount = parsed.entries.length;
@@ -1729,8 +1690,8 @@ function BulkAddKeysModal({ provider, onClose }: { provider: Provider; onClose: 
     <Modal
       open
       onClose={onClose}
-      title={`${isQoder ? "Bulk add Personal Access Tokens" : "Bulk add API keys"} — ${provider.display_name}`}
-      subtitle={isQoder ? "Paste one pt-… token per line, or load a .txt/.csv file." : "Paste one key per line, or load a .txt/.csv file."}
+      title={`Bulk add API keys — ${provider.display_name}`}
+      subtitle={"Paste one key per line, or load a .txt/.csv file."}
       maxWidth="max-w-2xl"
     >
       {results ? (
@@ -1815,7 +1776,7 @@ function BulkAddKeysModal({ provider, onClose }: { provider: Provider; onClose: 
 
           <div className="space-y-1.5">
             <div className="flex items-center justify-between">
-              <label className="text-sm font-medium">{isQoder ? "Personal Access Tokens" : "API keys"}</label>
+              <label className="text-sm font-medium">API keys</label>
               <button
                 type="button"
                 onClick={() => fileRef.current?.click()}
@@ -1835,8 +1796,8 @@ function BulkAddKeysModal({ provider, onClose }: { provider: Provider; onClose: 
               className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg-elevated)] px-3 py-2 font-mono text-xs placeholder:text-[var(--text-muted)] focus:border-accent-400 focus:outline-none"
             />
             <p className="text-[11px] leading-relaxed text-[var(--text-muted)]">
-              One {isQoder ? "token" : "key"} per line. Optional inline label:{" "}
-              <code className="font-mono">label,{isQoder ? "token" : "key"}</code>. Blank lines and{" "}
+              One key per line. Optional inline label:{" "}
+              <code className="font-mono">label,key</code>. Blank lines and{" "}
               <code className="font-mono">#</code> comments are ignored.
             </p>
           </div>

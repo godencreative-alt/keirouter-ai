@@ -17,7 +17,7 @@ const (
 	RoleUser      Role = "user"
 	RoleAssistant Role = "assistant"
 	RoleTool      Role = "tool"
-	// RoleDeveloper is the OpenAI Responses API's "developer" role for GPT-5/Codex
+	// RoleDeveloper is OpenAI's "developer" role.
 	// system-level prompts. Treated as system internally.
 	RoleDeveloper Role = "developer"
 )

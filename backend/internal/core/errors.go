@@ -32,7 +32,7 @@ const (
 	ErrCapability ErrorKind = "capability"
 	// ErrBudgetBlocked: KeiRouter budget guard rejected before dispatch.
 	ErrBudgetBlocked ErrorKind = "budget_blocked"
-	// ErrPolicyBlocked: a guardrail policy rejected the request before dispatch.
+	// ErrPolicyBlocked: a policy rejected the request before dispatch.
 	// Not fallbackable — falling back to another provider would not change the
 	// outcome of a content-safety decision.
 	ErrPolicyBlocked ErrorKind = "policy_blocked"

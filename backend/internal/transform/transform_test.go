@@ -428,13 +428,10 @@ func TestRegistry_ResolvesCodecs(t *testing.T) {
 	_, err = reg.StreamCodec(core.DialectGemini)
 	require.NoError(t, err, "gemini codec supports streaming")
 
-	_, err = reg.Codec(core.DialectOllama)
-	require.NoError(t, err, "ollama codec is registered")
+	_, err = reg.Codec(core.Dialect("ollama"))
+	require.Error(t, err, "stripped dialect must error")
 
-	_, err = reg.StreamCodec(core.DialectOllama)
-	require.NoError(t, err, "ollama codec supports streaming")
-
-	_, err = reg.Codec(core.DialectCursor)
+	_, err = reg.Codec(core.Dialect("cursor"))
 	require.Error(t, err, "unregistered dialect must error")
 }
 
@@ -691,8 +688,8 @@ func TestCrossDialect_AnthropicImageURLToOpenAI(t *testing.T) {
 	require.Equal(t, "https://example.com/photo.jpg", url)
 }
 
-// OpenAI image → render to Ollama → images array with base64.
-func TestCrossDialect_OpenAIImageToOllama(t *testing.T) {
+// OpenAI image → render to Gemini → inlineData with base64.
+func TestCrossDialect_OpenAIImageToGemini(t *testing.T) {
 	body := []byte(`{
 		"model": "gpt-4o",
 		"messages": [
@@ -706,14 +703,22 @@ func TestCrossDialect_OpenAIImageToOllama(t *testing.T) {
 	canonical, err := OpenAICodec{}.ParseRequest(body)
 	require.NoError(t, err)
 
-	ollBody, err := OllamaCodec{}.RenderRequest(canonical)
+	gemBody, err := GeminiCodec{}.RenderRequest(canonical)
 	require.NoError(t, err)
 
-	var ollReq map[string]any
-	require.NoError(t, json.Unmarshal(ollBody, &ollReq))
-	msgs := ollReq["messages"].([]any)
-	msg := msgs[0].(map[string]any)
-	images := msg["images"].([]any)
-	require.Len(t, images, 1)
-	require.Equal(t, "abc123", images[0])
+	var gemReq map[string]any
+	require.NoError(t, json.Unmarshal(gemBody, &gemReq))
+	contents := gemReq["contents"].([]any)
+	content := contents[0].(map[string]any)
+	parts := content["parts"].([]any)
+	var inline map[string]any
+	for _, p := range parts {
+		pm := p.(map[string]any)
+		if d, ok := pm["inlineData"].(map[string]any); ok {
+			inline = d
+		}
+	}
+	require.NotNil(t, inline, "gemini request must carry inline image data")
+	require.Equal(t, "abc123", inline["data"])
+	require.Equal(t, "image/png", inline["mimeType"])
 }

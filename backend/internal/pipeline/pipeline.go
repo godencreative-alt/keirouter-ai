@@ -25,7 +25,6 @@ import (
 	"github.com/mydisha/keirouter/backend/internal/caveman"
 	"github.com/mydisha/keirouter/backend/internal/core"
 	"github.com/mydisha/keirouter/backend/internal/dispatch"
-	"github.com/mydisha/keirouter/backend/internal/guardrails"
 	"github.com/mydisha/keirouter/backend/internal/headroom"
 	"github.com/mydisha/keirouter/backend/internal/health"
 	"github.com/mydisha/keirouter/backend/internal/limits"
@@ -59,7 +58,6 @@ type Pipeline struct {
 	metrics    *observ.Metrics
 	cache      *cache.Cache
 	embedder   cache.Embedder
-	guardrails *guardrails.Engine
 	limiter    limits.Limiter
 	log        *slog.Logger
 	telemetry  *health.Service
@@ -78,7 +76,6 @@ type Deps struct {
 	Metrics    *observ.Metrics
 	Cache      *cache.Cache
 	Embedder   cache.Embedder
-	Guardrails *guardrails.Engine
 	Limiter    limits.Limiter
 	Logger     *slog.Logger
 
@@ -109,7 +106,6 @@ func New(d Deps) *Pipeline {
 		metrics:    d.Metrics,
 		cache:      d.Cache,
 		embedder:   d.Embedder,
-		guardrails: d.Guardrails,
 		limiter:    d.Limiter,
 		log:        log,
 		telemetry:  d.Telemetry,
@@ -193,18 +189,6 @@ func (p *Pipeline) Chat(ctx context.Context, req *core.ChatRequest, opts Options
 	}
 	defer release(0)
 
-	// Guardrails inbound: PII masking, prompt-injection block, etc. Runs
-	// before any token-saving transform so the masked text is what the
-	// slimmer sees. A Block decision returns ErrPolicyBlocked, which is
-	// non-fallbackable — different providers won't change a safety decision.
-	if gres := p.guardrails.Inbound(ctx, req); gres.Action == guardrails.ActionBlock {
-		p.log.Debug("guardrails blocked inbound", "reason", gres.Reason)
-		scope := budget.Scope{TenantID: req.Metadata.TenantID, ProjectID: req.Metadata.ProjectID, APIKeyID: req.Metadata.APIKeyID}
-		p.budgetRelease(scope)
-		err := &core.ProviderError{Kind: core.ErrPolicyBlocked, Message: gres.Reason}
-		p.recordLocalTerminal(ctx, req.Metadata, opts.Targets, err, requestStarted)
-		return nil, err
-	}
 
 	// Semantic cache lookup before any token-saving transform mutates the
 	// request, so cache keys are stable across slimmer/terse settings. Cached
@@ -289,20 +273,6 @@ func (p *Pipeline) Chat(ctx context.Context, req *core.ChatRequest, opts Options
 		resp, callErr := attempt.Conn.Chat(callCtx, attemptReq, attempt.Creds)
 		if cancelTimeout != nil {
 			cancelTimeout() // cancel immediately to avoid timer goroutine leak
-		}
-		if callErr != nil && isUnsupportedCloudflareImageError(callErr, attempt.Target.Provider, attempt.Target.Model, attemptReq) {
-			p.log.Debug("retrying Cloudflare request without images", "model", attempt.Target.Model)
-			retryReq := cloneForAttempt(attemptBaseReq, attempt.Target.Model)
-			capability.StripImages(retryReq)
-			retryCtx := core.WithProxy(ctx, attempt.Creds)
-			var retryCancel context.CancelFunc
-			if reqTimeout := p.resolvedRequestTimeout(); reqTimeout > 0 {
-				retryCtx, retryCancel = context.WithTimeout(retryCtx, reqTimeout)
-			}
-			resp, callErr = attempt.Conn.Chat(retryCtx, retryReq, attempt.Creds)
-			if retryCancel != nil {
-				retryCancel()
-			}
 		}
 		latency := time.Since(started)
 
@@ -399,23 +369,6 @@ func (p *Pipeline) Chat(ctx context.Context, req *core.ChatRequest, opts Options
 		// Reset backoff and clear model cooldown on success.
 		p.dispatcher.NoteSuccess(ctx, attempt.Target.Provider, attempt.Account.ID, attempt.Target.Model)
 
-		// Guardrails outbound: PII scan / response masking. Runs after the
-		// upstream succeeds but before we record usage so a Block decision
-		// still costs the user but never returns the leaked content.
-		if gres := p.guardrails.Outbound(ctx, req, resp); gres.Action == guardrails.ActionBlock {
-			p.log.Debug("guardrails blocked outbound", "reason", gres.Reason)
-			blockErr := &core.ProviderError{
-				Kind: core.ErrPolicyBlocked, Provider: attempt.Target.Provider,
-				Model: attempt.Target.Model, Message: gres.Reason,
-			}
-			cost := p.recordOutcomeWithTTFT(ctx, req.Metadata, attempt, resp.Usage,
-				"blocked", string(blockErr.Kind), false, latency, time.Since(requestStarted), 0, save)
-			// The policy blocked delivery, but the provider itself completed
-			// successfully and should remain healthy.
-			p.recordSuccessTelemetry(req.Metadata, attempt, resp.Usage, latency, 0, fellBack, cost)
-			p.budgetConfirm(scope, cost)
-			return nil, blockErr
-		}
 
 		cost := p.recordWithEndToEnd(ctx, req.Metadata, attempt, resp.Usage, false,
 			latency, time.Since(requestStarted), save, fellBack)
@@ -476,7 +429,7 @@ const cooldownWaitMargin = 50 * time.Millisecond
 
 func streamRateLimitWait(pe *core.ProviderError, retries int, budget time.Duration) (time.Duration, bool) {
 	if pe == nil || pe.Kind != core.ErrRateLimit || !pe.Fallbackable() ||
-		pe.Provider == "kiro" || retries >= maxRateLimitRetries || pe.RetryAfter <= 0 {
+		retries >= maxRateLimitRetries || pe.RetryAfter <= 0 {
 		return 0, false
 	}
 	wait := pe.RetryAfter + cooldownWaitMargin
@@ -509,17 +462,6 @@ func (p *Pipeline) Stream(ctx context.Context, req *core.ChatRequest, opts Optio
 		return nil, err
 	}
 
-	// Guardrails inbound on streaming requests. Same semantics as Chat().
-	// Outbound scanning of streamed chunks is deferred — per-chunk scanning
-	// could fragment matches across boundaries; full-stream buffering would
-	// undermine the latency advantage of streaming.
-	if gres := p.guardrails.Inbound(ctx, req); gres.Action == guardrails.ActionBlock {
-		p.log.Debug("guardrails blocked inbound stream", "reason", gres.Reason)
-		release(0)
-		err := &core.ProviderError{Kind: core.ErrPolicyBlocked, Message: gres.Reason}
-		p.recordLocalTerminal(ctx, req.Metadata, opts.Targets, err, requestStarted)
-		return nil, err
-	}
 
 	slimStats, hrStats := p.applyTokenSaving(ctx, req, opts)
 	save := buildSaveState(slimStats, hrStats, opts)
@@ -670,17 +612,9 @@ func (p *Pipeline) streamExec(ctx context.Context, req *core.ChatRequest, opts O
 		// omits one. Raw byte piping can't inject a synthetic event, so we trade
 		// the zero-copy throughput for correct usage accounting on these opt-in
 		// requests.
-		if len(attemptReq.Tools) == 0 && !req.IncludeUsage && req.Metadata.SourceDialect == attempt.Conn.Dialect() &&
-			!requiresParsedStreamAdmission(attempt.Target.Provider) {
+		if len(attemptReq.Tools) == 0 && !req.IncludeUsage && req.Metadata.SourceDialect == attempt.Conn.Dialect() {
 			if ds, ok := attempt.Conn.(core.DirectStreamable); ok {
 				body, _, rawErr := ds.StreamRaw(callCtx, attemptReq, attempt.Creds, streamCfg)
-				if rawErr != nil && isUnsupportedCloudflareImageError(rawErr, attempt.Target.Provider, attempt.Target.Model, attemptReq) {
-					cancelUpstream()
-					retryReq := cloneForAttempt(req, attempt.Target.Model)
-					capability.StripImages(retryReq)
-					callCtx, cancelUpstream = context.WithCancel(core.WithProxy(ctx, attempt.Creds))
-					body, _, rawErr = ds.StreamRaw(callCtx, retryReq, attempt.Creds, streamCfg)
-				}
 				if rawErr != nil {
 					cancelUpstream()
 					pe := providerErrorForAttempt(rawErr, attempt)
@@ -777,13 +711,6 @@ func (p *Pipeline) streamExec(ctx context.Context, req *core.ChatRequest, opts O
 		// Standard channel path: parse upstream SSE into canonical chunks,
 		// then render back to the client's dialect.
 		upstream, callErr := attempt.Conn.Stream(callCtx, attemptReq, attempt.Creds, streamCfg)
-		if callErr != nil && isUnsupportedCloudflareImageError(callErr, attempt.Target.Provider, attempt.Target.Model, attemptReq) {
-			cancelUpstream()
-			retryReq := cloneForAttempt(req, attempt.Target.Model)
-			capability.StripImages(retryReq)
-			callCtx, cancelUpstream = context.WithCancel(core.WithProxy(ctx, attempt.Creds))
-			upstream, callErr = attempt.Conn.Stream(callCtx, retryReq, attempt.Creds, streamCfg)
-		}
 		if callErr != nil {
 			cancelUpstream()
 			pe := providerErrorForAttempt(callErr, attempt)
@@ -886,11 +813,6 @@ func (p *Pipeline) streamExec(ctx context.Context, req *core.ChatRequest, opts O
 // When StreamStallTimeout is configured, a timer resets on every chunk. If no
 // chunk arrives within the timeout, the stream is cancelled with ErrTimeout.
 //
-// pumpStream also runs Outbound guardrails on streaming text via a sliding
-// window: every chunkScanWindow characters, the accumulated tail is handed
-// to the engine. On a Mask decision the rewritten text replaces the buffered
-// tail before forwarding; on a Block decision the stream is cancelled and an
-// error chunk is delivered to the client.
 func (p *Pipeline) pumpStream(ctx context.Context, req *core.ChatRequest, in <-chan core.StreamChunk, out chan<- core.StreamChunk,
 	meta core.RequestMetadata, attempt dispatch.Attempt, attemptStarted, requestStarted time.Time,
 	ttft *time.Duration, save *saveState, scope budget.Scope, release limits.ReleaseFunc,
@@ -960,15 +882,12 @@ func (p *Pipeline) pumpStream(ctx context.Context, req *core.ChatRequest, in <-c
 		}
 	}
 
-	// Sliding window for outbound guardrails. We buffer the tail of the
 	// assistant's text output and ask the engine to scan it every
 	// chunkScanWindow characters. The window is small (256 chars) so the
 	// added per-chunk regex work is microseconds, but large enough that
 	// matches that span chunk boundaries (PII split across 2 frames) still
 	// fire. ChunkText.Delta is the only chunk type we feed the scanner;
 	// thinking, tool calls, and usage events are passed through untouched.
-	const chunkScanWindow = 256
-	var streamBuf strings.Builder
 
 	// sawUsage tracks whether the upstream ever emitted a usage event with real
 	// token counts. completionChars accumulates the assistant's streamed output
@@ -1035,46 +954,6 @@ func (p *Pipeline) pumpStream(ctx context.Context, req *core.ChatRequest, in <-c
 				completionChars += len(chunk.Delta)
 			}
 
-			// Outbound guardrail scan for streamed text. We accumulate every
-			// text delta and rescan the tail at each window boundary. A Block
-			// short-circuits: we cancel the stream and surface an error chunk
-			// so the client sees a policy refusal mid-stream.
-			if chunk.Type == core.ChunkText && chunk.Delta != "" && p.guardrails != nil {
-				streamBuf.WriteString(chunk.Delta)
-				if streamBuf.Len() >= chunkScanWindow {
-					gres := p.guardrails.OutboundChunk(ctx, req, streamBuf.String())
-					if gres.Action == guardrails.ActionBlock {
-						p.log.Debug("guardrails blocked streaming output", "reason", gres.Reason)
-						select {
-						case out <- core.StreamChunk{
-							Type: core.ChunkError,
-							Err: &core.ProviderError{
-								Kind:     core.ErrPolicyBlocked,
-								Provider: attempt.Target.Provider,
-								Model:    attempt.Target.Model,
-								Message:  gres.Reason,
-							},
-						}:
-						case <-ctx.Done():
-							settleClientCancellation()
-							return
-						}
-						cancelUpstream()
-						blockedUsage := partialStreamUsage(req, usage, completionChars)
-						upstreamLatency := time.Since(attemptStarted)
-						cost := p.recordOutcomeWithTTFT(context.WithoutCancel(ctx), meta, attempt, blockedUsage,
-							"blocked", string(core.ErrPolicyBlocked), false, upstreamLatency,
-							time.Since(requestStarted), *ttft, save)
-						p.dispatcher.NoteSuccess(context.WithoutCancel(ctx), attempt.Target.Provider, attempt.Account.ID, attempt.Target.Model)
-						p.recordSuccessTelemetry(meta, attempt, blockedUsage, upstreamLatency, *ttft, fellBack, cost)
-						p.budgetConfirm(scope, cost)
-						return
-					}
-					// Reset the buffer once it has been scanned; we only need
-					// rolling lookback within one window, not the whole stream.
-					streamBuf.Reset()
-				}
-			}
 
 			select {
 			case out <- chunk:
@@ -2187,12 +2066,6 @@ func extractUsageFromSSEData(data []byte) *core.Usage {
 		u.TotalTokens = env.UsageMetadata.TotalTokenCount
 		u.CachedTokens = env.UsageMetadata.CachedContentTokenCount
 		u.ReasoningTokens = env.UsageMetadata.ThoughtsTokenCount
-	}
-	// Ollama's final NDJSON object exposes counters at the top level.
-	if env.PromptEvalCount > 0 || env.EvalCount > 0 {
-		u.PromptTokens = env.PromptEvalCount
-		u.CompletionTokens = env.EvalCount
-		u.TotalTokens = env.PromptEvalCount + env.EvalCount
 	}
 	if u.PromptTokens == 0 && u.CompletionTokens == 0 && u.TotalTokens == 0 {
 		return nil

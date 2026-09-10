@@ -11,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
@@ -26,7 +25,6 @@ import (
 	"github.com/mydisha/keirouter/backend/internal/consolelog"
 	"github.com/mydisha/keirouter/backend/internal/dispatch"
 	"github.com/mydisha/keirouter/backend/internal/fastjson"
-	"github.com/mydisha/keirouter/backend/internal/guardrails"
 	"github.com/mydisha/keirouter/backend/internal/health"
 	"github.com/mydisha/keirouter/backend/internal/healthcheck"
 	"github.com/mydisha/keirouter/backend/internal/identity"
@@ -80,12 +78,6 @@ type Server struct {
 	version             string
 	updates             *update.Checker
 	insightsCache       *ttlCache
-	guardrails          *guardrails.Engine
-	guardrailRepo       *store.GuardrailRepo
-	guardrailLogs       *store.GuardrailLogRepo
-	guardrailHub        *guardrails.LogHub
-	guardrailTenantFlag *guardrails.SettingsTenantPolicy
-	guardrailTestRL     *guardrailTestRateLimiter
 	health              *store.HealthRepo
 	healthChecker       *healthcheck.Checker
 	providerHealth      *health.Service
@@ -129,11 +121,6 @@ type Deps struct {
 	RateLimiter          interface{ SetEnabled(bool) }
 	Refresher            dispatch.TokenRefresher
 	ReloadPricing        func(context.Context) error
-	Guardrails           *guardrails.Engine
-	GuardrailRepo        *store.GuardrailRepo
-	GuardrailLogs        *store.GuardrailLogRepo
-	GuardrailHub         *guardrails.LogHub
-	GuardrailTenantFlags *guardrails.SettingsTenantPolicy
 	Health               *store.HealthRepo
 	HealthChecker        *healthcheck.Checker
 	ProviderHealth       *health.Service
@@ -195,12 +182,6 @@ func New(d Deps) *Server {
 		version:             d.Version,
 		updates:             d.Updates,
 		insightsCache:       newTTLCache(insightsCacheTTL),
-		guardrails:          d.Guardrails,
-		guardrailRepo:       d.GuardrailRepo,
-		guardrailLogs:       d.GuardrailLogs,
-		guardrailHub:        d.GuardrailHub,
-		guardrailTenantFlag: d.GuardrailTenantFlags,
-		guardrailTestRL:     newGuardrailTestRateLimiter(10, time.Minute),
 		health:              d.Health,
 		healthChecker:       d.HealthChecker,
 		providerHealth:      d.ProviderHealth,
@@ -242,16 +223,7 @@ func (s *Server) routes() chi.Router {
 			"endpoints": []string{
 				"/v1/chat/completions",
 				"/v1/messages",
-				"/v1/responses",
 				"/v1/models",
-				"/v1/embeddings",
-				"/v1/images/generations",
-				"/v1/images/understanding",
-				"/v1/videos/generations",
-				"/v1/audio/speech",
-				"/v1/audio/transcriptions",
-				"/v1/search",
-				"/v1/web/fetch",
 			},
 		})
 	})
@@ -287,22 +259,12 @@ func (s *Server) routes() chi.Router {
 		r.Post("/v1/messages/count_tokens", s.handleAnthropicCountTokens)
 
 		// OpenAI Responses API surface (Codex and Responses-native clients).
-		r.Post("/v1/responses", s.handleOpenAIResponses)
 
 		// Gemini-native generateContent endpoint. The model + action are in the
 		// URL path ({model}:generateContent), matching Google's SDK clients.
 		r.Post("/v1beta/models/{modelAction}", s.handleGeminiGenerate)
 
 		// Multi-capability endpoints (Phase 2).
-		r.Post("/v1/embeddings", s.handleEmbeddings)
-		r.Post("/v1/images/generations", s.handleImageGeneration)
-		r.Post("/v1/images/understanding", s.handleImageUnderstanding)
-		r.Post("/v1/videos/generations", s.handleVideoGeneration)
-		r.Get("/v1/videos/{id}", s.handleVideoPoll)
-		r.Post("/v1/audio/speech", s.handleAudioSpeech)
-		r.Post("/v1/audio/transcriptions", s.handleAudioTranscription)
-		r.Post("/v1/search", s.handleWebSearch)
-		r.Post("/v1/web/fetch", s.handleWebFetch)
 
 		// Model discovery.
 		r.Get("/v1/models", s.handleListModels)
@@ -357,7 +319,6 @@ func (s *Server) routes() chi.Router {
 	// Must be outside session middleware (external browser redirect,
 	// no dashboard cookie). The path matches the callback URL built
 	// in oauth.KimchiStartAuth (callbackBase + "/api/kimchi/callback").
-	r.Get("/api/kimchi/callback", s.kimchiCallback)
 
 	// Serve frontend static files. The dashboard is a Vite SPA; unmatched
 	// paths fall through to index.html so client-side routing works.

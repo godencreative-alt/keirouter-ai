@@ -29,7 +29,6 @@ export const routeLoaders = {
   "/system": () => named(import("./pages/System"), "SystemPage"),
   "/oauth-callback": () => named(import("./pages/OAuthCallback"), "OAuthCallbackPage"),
   "/portal": () => named(import("./pages/KeyPortal"), "KeyPortalPage"),
-  "/guardrails": () => named(import("./pages/Guardrails"), "GuardrailsPage"),
   "/provider-health": () => named(import("./pages/ProviderHealth"), "ProviderHealthPage"),
 } as const;
 

@@ -4,23 +4,13 @@ import (
 	"testing"
 
 	"github.com/mydisha/keirouter/backend/internal/connectors"
-	"github.com/mydisha/keirouter/backend/internal/store"
 	"github.com/stretchr/testify/require"
 )
 
 func TestProviderAccountMetadataSpecialProviders(t *testing.T) {
-	cf, ok := connectors.SpecByID("cloudflare-ai")
-	require.True(t, ok)
-	_, err := providerAccountMetadata(cf, providerMetadataInput{})
-	require.Error(t, err)
-
-	meta, err := providerAccountMetadata(cf, providerMetadataInput{AccountID: "acct-123"})
-	require.NoError(t, err)
-	require.Equal(t, "acct-123", meta["accountId"])
-
 	azure, ok := connectors.SpecByID("azure")
 	require.True(t, ok)
-	meta, err = providerAccountMetadata(azure, providerMetadataInput{
+	meta, err := providerAccountMetadata(azure, providerMetadataInput{
 		AzureEndpoint:   "https://example.openai.azure.com/",
 		AzureDeployment: "prod-gpt",
 		AzureAPIVersion: "2024-10-01-preview",
@@ -37,11 +27,4 @@ func TestProviderAccountMetadataSpecialProviders(t *testing.T) {
 	meta, err = providerAccountMetadata(custom, providerMetadataInput{BaseURL: "https://llm.example.com/v1"})
 	require.NoError(t, err)
 	require.Equal(t, "https://llm.example.com/v1", meta["base_url"])
-}
-
-func TestAccountAuthKindNoAuthProvider(t *testing.T) {
-	spec, ok := connectors.SpecByID("searxng")
-	require.True(t, ok)
-	require.Equal(t, store.AuthNone, accountAuthKind(spec, ""))
-	require.Equal(t, store.AuthAPIKey, accountAuthKind(spec, "optional-key"))
 }

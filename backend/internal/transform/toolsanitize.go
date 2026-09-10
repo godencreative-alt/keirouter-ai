@@ -70,7 +70,7 @@ func (s *ToolArgSanitizer) Process(chunk core.StreamChunk, emit func(core.Stream
 	// Start a new buffer only when this chunk opens a genuinely new tool call.
 	// A chunk opens a new call when it carries an ID that differs from the
 	// buffer currently at this index (or no buffer exists yet). Some providers
-	// (e.g. Kiro) repeat the same tool-use ID on the argument-delta chunks that
+	// repeat the same tool-use ID on the argument-delta chunks that
 	// follow the opening chunk; treating those as new calls would prematurely
 	// flush the still-empty buffer (emitting a tool call with "{}" args) and
 	// then accumulate the real arguments into a second, name-less buffer —

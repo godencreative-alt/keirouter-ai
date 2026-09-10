@@ -452,7 +452,6 @@ func renderOAIRequestForProvider(req *core.ChatRequest, providerID string, scope
 		applyGenericReasoningConfig(out, req)
 	}
 	if providerID == "codebuddy" {
-		applyCodebuddyRequestFixes(out, req)
 	}
 	if stripReasoningFor(providerID) {
 		stripReasoningContent(out)
@@ -524,10 +523,6 @@ func applyDeepSeekRequestFixes(out *oaiRequest, req *core.ChatRequest, providerI
 	out.Messages = fillMissingDeepSeekToolResponses(out.Messages)
 }
 
-// applyCodebuddyRequestFixes handles CodeBuddy-specific reasoning_effort
-// semantics. CodeBuddy only surfaces model reasoning when the request carries
-// OpenAI-style reasoning_effort + reasoning_summary:"auto". When reasoning is
-// "none"/"off" the fields are omitted entirely.
 func applyCodebuddyRequestFixes(out *oaiRequest, req *core.ChatRequest) {
 	if req.Reasoning == nil {
 		return

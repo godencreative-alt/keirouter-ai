@@ -22,7 +22,6 @@ import {
   X,
   Key,
   Activity,
-  Shield,
   HeartPulse,
   type LucideIcon,
 } from "lucide-react";
@@ -72,7 +71,6 @@ const navGroups: NavGroup[] = [
   {
     heading: "Safety",
     items: [
-      { to: "/guardrails", label: "Guardrails", icon: Shield, preload: "/guardrails" },
       { to: "/provider-health", label: "Provider Health", icon: HeartPulse, preload: "/provider-health" },
     ],
   },
@@ -111,7 +109,6 @@ const TITLE_BY_PATH: Record<string, string> = {
   "/quota": "Quota Tracker",
   "/settings": "Settings",
   "/keys": "API Keys",
-  "/guardrails": "Guardrails",
   "/provider-health": "Provider Health",
   "/console": "Console Log",
   "/cli-tools": "CLI Tools",

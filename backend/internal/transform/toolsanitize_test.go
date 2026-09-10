@@ -167,19 +167,19 @@ func TestToolArgSanitizer_FlushOnNewToolAtSameIndex(t *testing.T) {
 	}
 }
 
-// TestToolArgSanitizer_KiroRepeatedIDDelta reproduces the Kiro streaming shape:
+// TestToolArgSanitizer_UpstreamRepeatedIDDelta reproduces the Upstream streaming shape:
 // the connector emits an opening chunk (ID + Name + empty args) followed by an
 // argument chunk that REPEATS the same tool-use ID. The sanitizer must treat
 // the second chunk as a continuation of the same call, not a brand-new one.
 // Before the fix, the repeated ID prematurely flushed the empty buffer (a tool
 // call with "{}" args) and accumulated the real arguments into a second,
 // name-less buffer — which made Cline see "read_file" with no parameters.
-func TestToolArgSanitizer_KiroRepeatedIDDelta(t *testing.T) {
+func TestToolArgSanitizer_UpstreamRepeatedIDDelta(t *testing.T) {
 	s := NewToolArgSanitizer()
 	var emitted []core.StreamChunk
 	emit := func(c core.StreamChunk) { emitted = append(emitted, c) }
 
-	// Opening chunk: ID + Name + empty args (Kiro toolUseEvent announce).
+	// Opening chunk: ID + Name + empty args (Upstream toolUseEvent announce).
 	s.Process(core.StreamChunk{
 		Type:  core.ChunkToolCall,
 		Index: 0,
@@ -233,10 +233,10 @@ func TestToolArgSanitizer_KiroRepeatedIDDelta(t *testing.T) {
 	}
 }
 
-// TestToolArgSanitizer_KiroFragmentedArgs covers Kiro emitting the arguments as
+// TestToolArgSanitizer_UpstreamFragmentedArgs covers Upstream emitting the arguments as
 // multiple fragments after the announce chunk, all repeating the same ID. They
 // must accumulate into one complete JSON object.
-func TestToolArgSanitizer_KiroFragmentedArgs(t *testing.T) {
+func TestToolArgSanitizer_UpstreamFragmentedArgs(t *testing.T) {
 	s := NewToolArgSanitizer()
 	var emitted []core.StreamChunk
 	emit := func(c core.StreamChunk) { emitted = append(emitted, c) }
@@ -311,7 +311,7 @@ func TestSanitizeToolArgs_PassthroughValidArgs(t *testing.T) {
 // retransmissions (where each chunk re-sends the ENTIRE accumulated arguments)
 // are replaced rather than concatenated, while true incremental deltas are
 // appended verbatim. Some providers (GLM, certain OpenAI-compatible gateways)
-// send snapshots; others (Kiro, Cursor) send true deltas.
+// send snapshots; others send true deltas.
 func TestToolArgSanitizer_SnapshotVsDelta(t *testing.T) {
 	tests := []struct {
 		name     string

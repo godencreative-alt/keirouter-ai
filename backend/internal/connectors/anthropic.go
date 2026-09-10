@@ -39,15 +39,10 @@ func (c *Anthropic) baseURL(creds core.Credentials) string {
 
 func (c *Anthropic) headers(creds core.Credentials, model string) map[string]string {
 	h := map[string]string{"anthropic-version": anthropicVersion}
-	// Anthropic uses x-api-key for keys and Authorization: Bearer for OAuth.
+	// Anthropic uses x-api-key for keys and Authorization: Bearer *** OAuth.
 	switch {
 	case creds.AccessToken != "":
 		h["Authorization"] = bearer(creds.AccessToken)
-		// Claude subscription OAuth tokens require the full Claude Code CLI
-		// fingerprint, or Anthropic rejects/flags them. Merge the spoof headers.
-		if isClaudeOAuthToken(creds.AccessToken) {
-			h = mergeHeaders(h, claudeCLISpoofHeaders(model))
-		}
 	case creds.APIKey != "":
 		h["x-api-key"] = creds.APIKey
 	}
@@ -62,17 +57,12 @@ func (c *Anthropic) Chat(ctx context.Context, req *core.ChatRequest, creds core.
 		return nil, &core.ProviderError{Kind: core.ErrInternal, Provider: c.id, Model: req.Model, Message: err.Error(), Cause: err}
 	}
 
-	// Cloak the request to look like Claude Code when using a subscription OAuth
-	// token. toolNameMap reverses the "_ide" tool renaming on the response.
-	body, toolNameMap := applyClaudeCloaking(body, creds.AccessToken)
-
 	url := joinURL(c.baseURL(creds), "messages")
 	respBody, err := doJSON(ctx, c.id, req.Model, url, body, c.headers(creds, req.Model))
 	if err != nil {
 		return nil, err
 	}
 
-	respBody = decloakClaudeToolNames(respBody, toolNameMap)
 	resp, err := c.codec.ParseResponse(respBody, req.Model)
 	if err != nil {
 		return nil, &core.ProviderError{Kind: core.ErrUpstream, Provider: c.id, Model: req.Model, Message: err.Error(), Cause: err}
@@ -154,17 +144,13 @@ func (c *Anthropic) messagesAuthProbe(ctx context.Context, creds core.Credential
 }
 
 // StreamRaw opens a streaming SSE connection and returns the raw response body
-// for zero-copy same-dialect piping. NOTE: when Claude cloaking is active
-// (OAuth tokens), the caller should NOT use direct pipe because tool names
-// need decloaking on the response path.
+// for zero-copy same-dialect piping.
 func (c *Anthropic) StreamRaw(ctx context.Context, req *core.ChatRequest, creds core.Credentials, cfg core.StreamConfig) (io.ReadCloser, http.Header, error) {
 	req.Stream = true
 	body, err := c.codec.RenderRequest(req)
 	if err != nil {
 		return nil, nil, &core.ProviderError{Kind: core.ErrInternal, Provider: c.id, Model: req.Model, Message: err.Error(), Cause: err}
 	}
-
-	body, _ = applyClaudeCloaking(body, creds.AccessToken)
 
 	url := joinURL(c.baseURL(creds), "messages")
 	resp, err := openStream(ctx, c.id, req.Model, url, body, c.headers(creds, req.Model))
@@ -182,8 +168,6 @@ func (c *Anthropic) Stream(ctx context.Context, req *core.ChatRequest, creds cor
 	if err != nil {
 		return nil, &core.ProviderError{Kind: core.ErrInternal, Provider: c.id, Model: req.Model, Message: err.Error(), Cause: err}
 	}
-
-	body, toolNameMap := applyClaudeCloaking(body, creds.AccessToken)
 
 	url := joinURL(c.baseURL(creds), "messages")
 	resp, err := openStream(ctx, c.id, req.Model, url, body, c.headers(creds, req.Model))
@@ -215,12 +199,6 @@ func (c *Anthropic) Stream(ctx context.Context, req *core.ChatRequest, creds cor
 				continue
 			}
 			for _, ch := range chunks {
-				// Decloak streamed tool-call names ("foo_ide" → "foo").
-				if ch.Type == core.ChunkToolCall && ch.ToolCall != nil && len(toolNameMap) > 0 {
-					if orig, ok := toolNameMap[ch.ToolCall.Name]; ok {
-						ch.ToolCall.Name = orig
-					}
-				}
 				ttft.maybeReport(ch)
 				select {
 				case out <- ch:
