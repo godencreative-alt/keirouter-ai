@@ -217,6 +217,7 @@ export function ProviderDetailPage() {
   // for an account: testing (in flight), ok, or error (with the upstream
   // message). Drives the inline status badge in each account row.
   const [testResults, setTestResults] = useState<Record<string, { status: "testing" | "ok" | "error"; message?: string }>>({});
+  const [modelTestResults, setModelTestResults] = useState<Record<string, { status: "testing" | "ok" | "error"; message?: string; latencyMs?: number }>>({});
   const [testingAll, setTestingAll] = useState(false);
 
   // runTest probes a single account's credentials and records the result.
@@ -238,6 +239,27 @@ export function ProviderDetailPage() {
       setTestResults((prev) => ({ ...prev, [accountId]: { status: "error", message: (e as Error).message } }));
       qc.invalidateQueries({ queryKey: ["accounts"] });
       return false;
+    }
+  };
+
+  // runModelTest probes one provider/model pair via the health probe runner.
+  // Passes the first (highest-priority, non-disabled) account so the probe
+  // exercises real credentials. Green when the upstream answers, red with the
+  // failure reason otherwise.
+  const runModelTest = async (modelId: string) => {
+    const key = `${id}/${modelId}`;
+    const account = myAccounts.find((a) => !a.disabled);
+    setModelTestResults((prev) => ({ ...prev, [key]: { status: "testing" } }));
+    try {
+      const res = await api.runHealthProbe({ provider: id!, model: modelId, provider_account_id: account?.id });
+      const ok = res.status === "success";
+      setModelTestResults((prev) => ({ ...prev, [key]: { status: ok ? "ok" : "error", message: res.message, latencyMs: res.latency_ms } }));
+      if (ok) toast.success("Model test sukses", `${modelId} merespons dalam ${res.latency_ms ?? "?"} ms`);
+      else toast.error("Model test gagal", res.message || "Upstream tidak merespons");
+    } catch (e) {
+      const msg = (e as Error).message;
+      setModelTestResults((prev) => ({ ...prev, [key]: { status: "error", message: msg } }));
+      toast.error("Model test gagal", msg);
     }
   };
 
@@ -876,6 +898,8 @@ export function ProviderDetailPage() {
                     disabled={disabledModelIds.has(m.id)}
                     selected={selectedModelIds.has(m.id)}
                     onToggleSelect={() => toggleModelSelection(m.id)}
+                    onTest={() => runModelTest(m.id)}
+                    testResult={modelTestResults[`${id}/${m.id}`]}
                     onToggleDisable={() => {
                       if (disabledModelIds.has(m.id)) {
                         enableModelsMut.mutate([m.id]);
@@ -2730,6 +2754,8 @@ function ModelCell({
   selected,
   onToggleSelect,
   onToggleDisable,
+  onTest,
+  testResult,
 }: {
   model: ProviderModel;
   provider: Provider;
@@ -2737,6 +2763,8 @@ function ModelCell({
   selected?: boolean;
   onToggleSelect?: () => void;
   onToggleDisable?: () => void;
+  onTest?: () => void;
+  testResult?: { status: "testing" | "ok" | "error"; message?: string; latencyMs?: number };
 }) {
   const [copied, setCopied] = useState(false);
   const fullModel = `${provider.alias || provider.id}/${model.id}`;
@@ -2764,8 +2792,8 @@ function ModelCell({
               aria-label={`Select ${model.name || model.id}`}
             />
           )}
-          <Badge tone={disabled ? "neutral" : "success"}>
-            {disabled ? "Disabled" : "Enabled"}
+          <Badge tone={testResult?.status === "error" ? "danger" : testResult?.status === "ok" ? "success" : disabled ? "neutral" : "success"}>
+            {testResult?.status === "testing" ? "Testing…" : testResult?.status === "ok" ? `Healthy${testResult.latencyMs ? ` · ${testResult.latencyMs} ms` : ""}` : testResult?.status === "error" ? "Failed" : disabled ? "Disabled" : "Enabled"}
           </Badge>
         </div>
         <Badge tone="neutral">{model.kind || "Model"}</Badge>
@@ -2787,6 +2815,31 @@ function ModelCell({
           <ModelCapabilityIcons capabilities={model.capabilities} />
         </div>
         <div className="flex items-center gap-1">
+          {testResult?.status === "error" && testResult.message && (
+            <span className="mr-1 max-w-[10rem] truncate text-xs text-red-600 dark:text-red-400" title={testResult.message}>
+              {testResult.message}
+            </span>
+          )}
+          {onTest && (
+            <button
+              type="button"
+              onClick={onTest}
+              disabled={testResult?.status === "testing"}
+              className="flex h-9 w-9 items-center justify-center rounded-lg text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text)] focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-400/50 disabled:opacity-50"
+              title="Test connection"
+              aria-label={`Test connection for ${model.name || model.id}`}
+            >
+              {testResult?.status === "testing" ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : testResult?.status === "ok" ? (
+                <CheckCircle className="h-4 w-4 text-emerald-600" />
+              ) : testResult?.status === "error" ? (
+                <XCircle className="h-4 w-4 text-red-600" />
+              ) : (
+                <Zap className="h-4 w-4" />
+              )}
+            </button>
+          )}
           {onToggleDisable && (
             <button
               type="button"

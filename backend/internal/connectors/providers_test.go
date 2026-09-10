@@ -769,11 +769,13 @@ func TestXiaomiTokenPlan_Chat(t *testing.T) {
 
 func TestRegistry_HasAllThreeProviders(t *testing.T) {
 	r := DefaultRegistry()
-	for _, id := range []string{"antigravity", "xiaomi-mimo", "xiaomi-tokenplan"} {
+	for _, id := range []string{"antigravity", "custom-openai", "custom-anthropic"} {
 		require.True(t, r.Has(id), "registry should have connector for %q", id)
 	}
 	// Stripped providers must be gone.
-	require.False(t, r.Has("kiro"), "kiro must be stripped")
+	for _, id := range []string{"kiro", "xiaomi-mimo", "xiaomi-tokenplan", "openai", "claude", "gemini-cli"} {
+		require.False(t, r.Has(id), "%q must be stripped", id)
+	}
 }
 
 func TestRegistry_ProviderDialects(t *testing.T) {
@@ -781,87 +783,35 @@ func TestRegistry_ProviderDialects(t *testing.T) {
 
 	cases := map[string]core.Dialect{
 		"antigravity":      core.DialectAntigravity,
-		"xiaomi-mimo":      core.DialectOpenAI,
-		"xiaomi-tokenplan": core.DialectOpenAI,
+		"custom-openai":    core.DialectOpenAI,
+		"custom-anthropic": core.DialectAnthropic,
 	}
 	for provider, wantDialect := range cases {
 		c, err := r.Get(provider)
 		require.NoError(t, err, "provider %q should be registered", provider)
 		require.Equal(t, wantDialect, c.Dialect(), "provider %q dialect mismatch", provider)
 	}
+	for _, stripped := range []string{"xiaomi-mimo", "xiaomi-tokenplan", "openai", "claude", "gemini-cli"} {
+		_, err := r.Get(stripped)
+		require.Error(t, err, "stripped provider %q must not be registered", stripped)
+	}
 }
 
-func TestCatalog_HasProviderSpecs(t *testing.T) {
-	for _, id := range []string{"antigravity", "xiaomi-mimo", "xiaomi-tokenplan"} {
-		spec, ok := SpecByID(id)
-		require.True(t, ok, "catalog should have spec for %q", id)
-		require.NotEmpty(t, spec.DisplayName, "provider %q should have a display name", id)
-		require.NotEmpty(t, spec.Alias, "provider %q should have an alias", id)
+func TestCatalog_GodenRouterOnly(t *testing.T) {
+	// Only antigravity + custom pinned providers remain in the static catalog.
+	for _, id := range []string{"antigravity", "custom-openai", "custom-anthropic"} {
+	  spec, ok := SpecByID(id)
+	  require.True(t, ok, "catalog should have spec for %q", id)
+	  require.NotEmpty(t, spec.DisplayName, "provider %q should have a display name", id)
 	}
-	_, ok := SpecByID("kiro")
-	require.False(t, ok, "kiro must be stripped from catalog")
+	for _, id := range []string{"openai", "anthropic", "gemini-cli", "claude", "xiaomi-mimo", "kiro"} {
+	  _, ok := SpecByID(id)
+	  require.False(t, ok, "%q must be stripped from catalog", id)
+	}
 }
 
 func TestCatalog_AliasResolution(t *testing.T) {
-	cases := map[string]string{
-		"ag":   "antigravity",
-		"mimo": "xiaomi-mimo",
-		"mmtp": "xiaomi-tokenplan",
-	}
-	for alias, wantID := range cases {
-		spec, ok := SpecByAlias(alias)
-		require.True(t, ok, "alias %q should resolve", alias)
-		require.Equal(t, wantID, spec.ID, "alias %q should resolve to %q", alias, wantID)
-	}
-}
-
-func TestModelsForProvider_ThreeProviders(t *testing.T) {
-	cases := map[string][]string{
-		"xiaomi-mimo":      {"mimo-v2.5-pro", "mimo-v2.5", "mimo-v2-omni", "mimo-v2-flash"},
-		"xiaomi-tokenplan": {"mimo-v2.5-pro", "mimo-v2.5", "mimo-v2-pro", "mimo-v2-omni"},
-	}
-	for provider, wantModels := range cases {
-		models := ModelsForProvider(provider)
-		require.NotEmpty(t, models, "provider %q should have models", provider)
-
-		got := map[string]bool{}
-		for _, m := range models {
-			got[m.ID] = true
-		}
-		for _, id := range wantModels {
-			require.True(t, got[id], "provider %q should have model %q", provider, id)
-		}
-	}
-}
-
-func TestFindModel_ThreeProviders(t *testing.T) {
-	cases := []struct {
-		provider string
-		model    string
-	}{
-		{"xiaomi-mimo", "mimo-v2.5-pro"},
-		{"xiaomi-mimo", "mimo-v2-flash"},
-		{"xiaomi-tokenplan", "mimo-v2.5-pro"},
-		{"xiaomi-tokenplan", "mimo-v2-pro"},
-	}
-	for _, tc := range cases {
-		_, ok := FindModel(tc.provider, tc.model)
-		require.True(t, ok, "should find %s/%s", tc.provider, tc.model)
-	}
-}
-
-func TestRegionResolution_XiaomiTokenPlan(t *testing.T) {
-	// Default region (sgp).
-	base := ResolveRegionBaseURL("xiaomi-tokenplan", "")
-	require.Equal(t, "https://token-plan-sgp.xiaomimimo.com/v1", base)
-
-	// Explicit regions.
-	base = ResolveRegionBaseURL("xiaomi-tokenplan", "cn")
-	require.Equal(t, "https://token-plan-cn.xiaomimimo.com/v1", base)
-
-	base = ResolveRegionBaseURL("xiaomi-tokenplan", "ams")
-	require.Equal(t, "https://token-plan-ams.xiaomimimo.com/v1", base)
-
-	base = ResolveRegionBaseURL("xiaomi-tokenplan", "sgp")
-	require.Equal(t, "https://token-plan-sgp.xiaomimimo.com/v1", base)
+	spec, ok := SpecByAlias("ag")
+	require.True(t, ok, "alias \"ag\" should resolve")
+	require.Equal(t, "antigravity", spec.ID)
 }

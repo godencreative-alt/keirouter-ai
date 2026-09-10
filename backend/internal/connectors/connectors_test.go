@@ -307,10 +307,12 @@ func TestAnthropic_Validate_HTMLResponse(t *testing.T) {
 
 func TestRegistry_DefaultProviders(t *testing.T) {
 	reg := DefaultRegistry()
-	require.True(t, reg.Has("openai"))
-	require.True(t, reg.Has("anthropic"))
+	require.True(t, reg.Has("antigravity"))
+	require.True(t, reg.Has("custom-anthropic"))
+	require.False(t, reg.Has("openai"), "openai must be stripped")
+	require.False(t, reg.Has("anthropic"), "anthropic must be stripped")
 
-	c, err := reg.Get("anthropic")
+	c, err := reg.Get("custom-anthropic")
 	require.NoError(t, err)
 	require.Equal(t, core.DialectAnthropic, c.Dialect())
 
