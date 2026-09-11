@@ -66,6 +66,7 @@ func DefaultRegistry() *Registry {
 		switch {
 		case p.Dialect == core.DialectAnthropic:
 			conns = append(conns, NewAnthropic(p.ID, p.BaseURL))
+			RegisterLiveModelSource(p.ID, &AnthropicCompatibleModelSource{provider: p.ID, defaultBase: p.BaseURL})
 		case p.Dialect == core.DialectOpenAI:
 			conns = append(conns, NewOpenAICompatible(p.ID, p.BaseURL))
 			// Register live model discovery: fetches GET /models from the
@@ -77,7 +78,11 @@ func DefaultRegistry() *Registry {
 		case p.Dialect == core.DialectGeminiCLI:
 			conns = append(conns, NewGeminiCLI(p.ID, p.BaseURL))
 		case p.Dialect == core.DialectAntigravity:
-			conns = append(conns, NewAntigravity(p.ID, p.BaseURL))
+			ag := NewAntigravity(p.ID, p.BaseURL)
+			conns = append(conns, ag)
+			// Model listing for Antigravity is manual-only: the dashboard's
+			// import-models action calls this source on demand.
+			RegisterLiveModelSource(p.ID, ag)
 		default:
 			// Dialect not drivable; skip connector creation.
 		}

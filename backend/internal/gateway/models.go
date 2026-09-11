@@ -72,10 +72,9 @@ func (s *Server) handleListModels(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
-	// Live model discovery: for providers with a LiveModelSource and connected
-	// accounts, fetch the live catalog and merge (live models supplement, not
-	// replace, the static catalog).
-	liveModels := s.fetchLiveModels(r.Context(), tenantID)
+	// Model discovery is manual-only via the admin import-models action; the
+	// public listing never calls upstream model endpoints automatically.
+	liveModels := map[string][]connectors.ModelSpec{}
 	for provider, models := range liveModels {
 		if !usableProviders[provider] {
 			continue

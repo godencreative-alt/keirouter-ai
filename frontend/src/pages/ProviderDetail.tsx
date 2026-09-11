@@ -82,13 +82,13 @@ export function ProviderDetailPage() {
       qc.invalidateQueries({ queryKey: ["custom-models", id] });
       const msg =
         res.imported > 0
-          ? `Imported ${res.imported} model${res.imported === 1 ? "" : "s"} from /models${res.skipped ? ` (${res.skipped} already present)` : ""}.`
+          ? `${res.imported} model diimpor${res.skipped ? `, ${res.skipped} sudah ada` : ""}.`
           : res.total > 0
-            ? `No new models — all ${res.total} were already registered.`
-            : "No models returned by /models.";
-      toast.success("Import complete", msg);
+            ? `Tidak ada model baru. Semua ${res.total} model sudah terdaftar.`
+            : "Provider tidak mengembalikan model.";
+      toast.success("Fetch model selesai", msg);
     },
-    onError: (e: Error) => toast.error("Couldn't import models", e.message),
+    onError: (e: Error) => toast.error("Fetch model gagal", e.message),
   });
 
   const provider = providers.data?.providers.find((p) => p.id === id);
@@ -770,15 +770,15 @@ export function ProviderDetailPage() {
               title="Model catalog"
               description={`${activeModelCount} of ${modelList.length} model${modelList.length === 1 ? "" : "s"} enabled in this catalog.`}
               action={
-                provider?.custom ? (
+                provider?.custom || ["antigravity", "custom-openai", "custom-anthropic"].includes(provider?.id ?? "") ? (
                   <Button
                     variant="secondary"
                     disabled={importModelsMut.isPending}
                     onClick={() => importModelsMut.mutate()}
-                    title="Fetch the upstream /models listing and register each model"
+                    title="Fetch daftar model dari upstream dan daftarkan ke katalog"
                   >
                     {importModelsMut.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
-                    {importModelsMut.isPending ? "Fetching models…" : "Sync from /models"}
+                    {importModelsMut.isPending ? "Fetching models…" : "Fetch / Import Model"}
                   </Button>
                 ) : undefined
               }
@@ -871,8 +871,8 @@ export function ProviderDetailPage() {
               <div className="px-6 py-12 text-center text-sm text-[var(--text-muted)] border-t border-[var(--border)]">
                 {modelList.length === 0 ? (
                   <div className="flex flex-col items-center gap-3">
-                    <span>No models configured yet.</span>
-                    {provider?.custom && (
+                    <span>Belum ada model terdaftar.</span>
+                    {(provider?.custom || ["antigravity", "custom-openai", "custom-anthropic"].includes(provider?.id ?? "")) && (
                       <Button
                         variant="secondary"
                         className="h-8 px-3 text-xs"
@@ -880,7 +880,7 @@ export function ProviderDetailPage() {
                         onClick={() => importModelsMut.mutate()}
                       >
                         <Download className="h-3.5 w-3.5" />
-                        {importModelsMut.isPending ? "Fetching…" : "Fetch from /models"}
+                        {importModelsMut.isPending ? "Fetching…" : "Fetch Model"}
                       </Button>
                     )}
                   </div>

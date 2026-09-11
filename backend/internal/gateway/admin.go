@@ -293,61 +293,8 @@ func (s *Server) adminProviderModels(w http.ResponseWriter, r *http.Request) {
 		seen[m.ID] = true
 	}
 
-	// Live model discovery (best-effort). A connected account's credentials are
-	// preferred since most upstreams gate /models behind auth. When no account
-	// yields models and nothing else is in the catalog, fall back to an
-	// unauthenticated fetch so providers whose /models endpoint is public (e.g.
-	// sumopod) still populate before an account is connected.
-	if src := connectors.GetLiveModelSource(providerID); src != nil {
-		appendLive := func(creds core.Credentials) bool {
-			ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
-			models, merr := src.ListModels(ctx, creds)
-			cancel()
-			if merr != nil || len(models) == 0 {
-				return false
-			}
-			added := false
-			for _, lm := range models {
-				kind := modelKind(lm.Kind)
-				if kindFilter != "" && kind != kindFilter {
-					continue
-				}
-				if seen[lm.ID] {
-					continue
-				}
-				caps, source := capabilityPayload(providerID, lm.ID, kind)
-				out = append(out, modelInfo{ID: lm.ID, Name: lm.Name, Kind: string(kind), Capabilities: caps, CapabilitySource: source, Discovered: true})
-				seen[lm.ID] = true
-				added = true
-			}
-			return added
-		}
-
-		discovered := false
-		if s.accounts != nil && s.vault != nil {
-			if accs, err := s.accounts.ListByProvider(r.Context(), adminTenant, providerID); err == nil {
-				for _, acc := range accs {
-					if acc.Disabled {
-						continue
-					}
-					creds, oerr := s.vault.Open(acc)
-					if oerr != nil {
-						continue
-					}
-					if appendLive(creds) {
-						discovered = true
-						break // only use first valid account
-					}
-				}
-			}
-		}
-
-		// Public fallback: only when we have nothing else to show, to avoid an
-		// extra upstream round-trip for providers that already have models.
-		if !discovered && len(out) == 0 {
-			appendLive(core.Credentials{})
-		}
-	}
+	// Model discovery is explicit via POST /providers/{id}/import-models.
+	// Listing models must never contact the upstream automatically.
 
 	writeJSON(w, http.StatusOK, map[string]any{"models": out})
 }

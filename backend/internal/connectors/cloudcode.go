@@ -127,6 +127,52 @@ func (c *CloudCode) Validate(ctx context.Context, creds core.Credentials) error 
 
 // FetchQuota fetches the upstream model quotas for the Antigravity provider.
 // It bypasses the local language_server proxy and hits the API directly.
+// ListModels implements LiveModelSource for Antigravity: it calls
+// /v1internal:fetchAvailableModels (same endpoint FetchQuota uses) and returns
+// the model ids. Only invoked manually via the import-models action.
+func (c *CloudCode) ListModels(ctx context.Context, creds core.Credentials) ([]ModelSpec, error) {
+	if c.variant != variantAntigravity {
+		return nil, fmt.Errorf("model discovery not supported for %s", c.id)
+	}
+
+	base := strings.TrimRight(c.baseURL(creds), "/")
+	url := base + "/v1internal:fetchAvailableModels"
+
+	bodyMap := make(map[string]any)
+	if proj := creds.Extra["project_id"]; proj != "" {
+		bodyMap["project"] = proj
+	}
+	body, _ := json.Marshal(bodyMap)
+
+	respBody, err := doJSON(ctx, c.id, "models", url, body, c.headers(creds, false))
+	if err != nil {
+		return nil, err
+	}
+
+	var result struct {
+		Models map[string]struct {
+			DisplayName string `json:"displayName"`
+		} `json:"models"`
+	}
+	if err := json.Unmarshal(respBody, &result); err != nil {
+		return nil, err
+	}
+
+	out := make([]ModelSpec, 0, len(result.Models))
+	for id, info := range result.Models {
+		if id == "" {
+			continue
+		}
+		name := info.DisplayName
+		if name == "" {
+			name = id
+		}
+		out = append(out, ModelSpec{ID: id, Name: name, Kind: core.ServiceLLM})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out, nil
+}
+
 func (c *CloudCode) FetchQuota(ctx context.Context, creds core.Credentials) (*QuotaResult, error) {
 	if c.variant != variantAntigravity {
 		return nil, nil // Not supported for Gemini CLI
