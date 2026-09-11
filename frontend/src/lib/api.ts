@@ -1157,6 +1157,13 @@ export const api = {
     request<ModelMultiplier>("PUT", "/multipliers", input),
   deleteMultiplier: (provider: string, model: string) =>
     request<{ deleted: boolean }>("DELETE", `/multipliers?provider=${encodeURIComponent(provider)}&model=${encodeURIComponent(model)}`),
+
+  listModelAliases: () => request<{ aliases: Record<string, string> }>("GET", "/models/alias"),
+  setModelAlias: (alias: string, target: string) =>
+    request<{ ok: boolean }>("PUT", "/models/alias", { alias, target }),
+  deleteModelAlias: (alias: string) =>
+    request<void>("DELETE", `/models/alias?alias=${encodeURIComponent(alias)}`),
+
   createPlan: (input: {
     name: string;
     description?: string;

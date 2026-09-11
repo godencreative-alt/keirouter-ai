@@ -22,6 +22,7 @@ import {
   X,
   Key,
   Activity,
+  Tag,
   HeartPulse,
   type LucideIcon,
 } from "lucide-react";
@@ -57,6 +58,7 @@ const navGroups: NavGroup[] = [
       { to: "/endpoints", label: "Endpoints", icon: Network, preload: "/endpoints" },
       { to: "/chains", label: "Chains", icon: Layers, preload: "/chains" },
       { to: "/skills", label: "Skills", icon: Sparkles, preload: "/skills" },
+      { to: "/aliases", label: "Model Aliases", icon: Tag, preload: "/aliases" },
     ],
   },
   {
@@ -99,6 +101,7 @@ const TITLE_BY_PATH: Record<string, string> = {
   "/endpoints": "Endpoints",
   "/chains": "Chains",
   "/skills": "Skills",
+  "/aliases": "Model Aliases",
   "/providers": "Providers",
   "/media": "Media",
   "/proxy-pools": "Proxy Pools",

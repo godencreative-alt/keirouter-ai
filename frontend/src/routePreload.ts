@@ -25,6 +25,7 @@ export const routeLoaders = {
   "/media-detail": () => named(import("./pages/MediaProviderDetail"), "MediaProviderDetailPage"),
   "/proxy-pools": () => named(import("./pages/ProxyPools"), "ProxyPoolsPage"),
   "/skills": () => named(import("./pages/Skills"), "SkillsPage"),
+  "/aliases": () => named(import("./pages/Aliases"), "AliasesPage"),
   "/console": () => named(import("./pages/ConsoleLog"), "ConsoleLogPage"),
   "/system": () => named(import("./pages/System"), "SystemPage"),
   "/oauth-callback": () => named(import("./pages/OAuthCallback"), "OAuthCallbackPage"),

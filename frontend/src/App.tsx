@@ -25,6 +25,7 @@ const MediaProvidersPage = lazy(routeLoaders["/media"]);
 const MediaProviderDetailPage = lazy(routeLoaders["/media-detail"]);
 const ProxyPoolsPage = lazy(routeLoaders["/proxy-pools"]);
 const SkillsPage = lazy(routeLoaders["/skills"]);
+const AliasesPage = lazy(routeLoaders["/aliases"]);
 const ConsoleLogPage = lazy(routeLoaders["/console"]);
 const SystemPage = lazy(routeLoaders["/system"]);
 const OAuthCallbackPage = lazy(routeLoaders["/oauth-callback"]);
@@ -72,6 +73,7 @@ export function App() {
                 <Route path="media/:kind/:id" element={<MediaProviderDetailPage />} />
                 <Route path="proxy-pools" element={<ProxyPoolsPage />} />
                 <Route path="skills" element={<SkillsPage />} />
+                <Route path="aliases" element={<AliasesPage />} />
                 <Route path="console" element={<ConsoleLogPage />} />
                 <Route path="keys" element={<KeysPage />} />
                 <Route path="keys/:id" element={<KeyDetailPage />} />
