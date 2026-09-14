@@ -835,6 +835,27 @@ func isClientDisconnect(err error) bool {
 // filterAllowedTargets filters resolved routing targets to only include models
 // the given API key is allowed to access. Returns empty slice if no target
 // matches the key's model access policy.
+// expandAllowedAliases widens an allow-list with the resolved targets of any
+// entries that are model aliases. Buyer keys are scoped by alias id
+// ("gdn/deepseek-v4-flash") while request enforcement compares resolved
+// provider/model ids, so aliases must be translated before matching.
+func (s *Server) expandAllowedAliases(ctx context.Context, allowed []string) []string {
+	if s.aliases == nil || len(allowed) == 0 {
+		return allowed
+	}
+	list, err := s.aliases.List(ctx)
+	if err != nil || len(list) == 0 {
+		return allowed
+	}
+	out := append([]string(nil), allowed...)
+	for _, a := range list {
+		if modelMatchesAny(a.Alias, allowed) && a.Target != "" {
+			out = append(out, strings.ToLower(a.Target))
+		}
+	}
+	return out
+}
+
 func (s *Server) filterAllowedTargets(ctx context.Context, keyID string, targets []dispatch.Target) ([]dispatch.Target, error) {
 	keys := s.identity.Keys()
 	allowed, err := keys.GetAllowedModels(ctx, keyID)
@@ -844,6 +865,7 @@ func (s *Server) filterAllowedTargets(ctx context.Context, keyID string, targets
 	if len(allowed) == 0 {
 		return targets, nil // no restriction
 	}
+	allowed = s.expandAllowedAliases(ctx, allowed)
 
 	// Match all targets in-memory against the already-fetched allowed list.
 	// This avoids N additional DB round-trips (one per target) that the

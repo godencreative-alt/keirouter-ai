@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/mydisha/keirouter/backend/internal/config"
+	"github.com/mydisha/keirouter/backend/internal/dispatch"
 	"github.com/mydisha/keirouter/backend/internal/identity"
 	"github.com/mydisha/keirouter/backend/internal/store"
 )
@@ -114,6 +115,61 @@ func TestFilterModelsForKeyReturnsAliasesOnly(t *testing.T) {
 	got := s.filterModelsForKey(ctx, key.Record, listing)
 	if len(got) != 1 || got[0].ID != "gpt-fast" || got[0].OwnedBy != "alias" {
 		t.Fatalf("alias-only listing = %+v, want gpt-fast owned_by alias", got)
+	}
+}
+
+// Regression: buyer keys are scoped by alias id ("gdn/..."), while listing
+// entries and resolved targets carry internal qualified ids. An allowed alias
+// must match the entry it targets, otherwise scoped buyers see an empty
+// catalogue and every call is rejected with 403.
+func TestFilterModelsForKeyScopedByAliasID(t *testing.T) {
+	ctx := context.Background()
+	db, err := store.Open(ctx, config.DatabaseConfig{Driver: "sqlite", DSN: ":memory:"}, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if err := db.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Tenants().EnsureDefault(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	ident := identity.New(db.APIKeys())
+	key, err := ident.Create(ctx, store.DefaultTenantID, "", "buyer")
+	if err != nil {
+		t.Fatal(err)
+	}
+	alias := "gdn/deepseek-v4-flash"
+	target := "custom-openai-ghrock/ghrocx/deepseek-v4-flash"
+	if err := db.APIKeys().SetAllowedModels(ctx, key.Record.ID, []string{alias}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Aliases().Set(ctx, alias, target); err != nil {
+		t.Fatal(err)
+	}
+
+	s := New(Deps{Config: config.Default(), DB: db, Identity: ident, Aliases: db.Aliases()})
+	listing := []modelEntry{
+		{ID: target},
+		{ID: "custom-openai-other/nope"},
+	}
+	got := s.filterModelsForKey(ctx, key.Record, listing)
+	if len(got) != 1 || got[0].ID != alias || got[0].OwnedBy != "alias" {
+		t.Fatalf("alias-scoped listing = %+v, want %s owned_by alias", got, alias)
+	}
+
+	// Request-path enforcement must resolve the alias to its target too.
+	filtered, err := s.filterAllowedTargets(ctx, key.Record.ID, []dispatch.Target{
+		{Provider: "custom-openai-ghrock", Model: "ghrocx/deepseek-v4-flash"},
+		{Provider: "custom-openai-other", Model: "nope"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(filtered) != 1 || filtered[0].Provider != "custom-openai-ghrock" {
+		t.Fatalf("filtered targets = %+v, want only the aliased target", filtered)
 	}
 }
 

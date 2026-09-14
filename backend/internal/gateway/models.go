@@ -114,7 +114,19 @@ func (s *Server) filterModelsForKey(ctx context.Context, key store.APIKey, data 
 	// display_id column instead of string surgery.
 	out := make([]modelEntry, 0, len(allowed))
 	for _, e := range data {
-		if !modelMatchesAny(e.ID, allowed) {
+		matches := modelMatchesAny(e.ID, allowed)
+		// Buyer keys are scoped by alias id, but listing entries carry the
+		// internal qualified id — treat an allowed alias as a match for the
+		// entry it targets.
+		if !matches {
+			for _, a := range s.aliasesTo(ctx, e.ID) {
+				if modelMatchesAny(a, allowed) {
+					matches = true
+					break
+				}
+			}
+		}
+		if !matches {
 			continue
 		}
 		// Hide the chain/combo entry itself: buyers see the individual steps
