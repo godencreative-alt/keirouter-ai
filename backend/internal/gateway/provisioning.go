@@ -10,6 +10,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
+	"github.com/mydisha/keirouter/backend/internal/budget"
 	"github.com/mydisha/keirouter/backend/internal/store"
 )
 
@@ -19,6 +20,7 @@ func (s *Server) mountProvision(r chi.Router) {
 	r.Post("/keys", s.provisionCreateKey)
 	r.Post("/keys/import", s.provisionImportKey)
 	r.Get("/keys/{id}", s.provisionGetKey)
+	r.Get("/keys/{id}/usage", s.provisionGetKeyUsage)
 	r.Post("/keys/{id}/revoke", s.provisionRevokeKey)
 	r.Get("/models", s.provisionListModels)
 	r.Post("/multipliers", s.provisionUpsertMultiplier)
@@ -59,6 +61,7 @@ func (s *Server) provisionCreateKey(w http.ResponseWriter, r *http.Request) {
 		ProjectID         string     `json:"project_id"`
 		PlanID            string     `json:"plan_id"`
 		ChainName         string     `json:"chain_name"`
+		AllowedModels     []string   `json:"allowed_models"`
 		ExpiresAt         *time.Time `json:"expires_at"`
 		ExpiresInSeconds  int64      `json:"expires_in_seconds"`
 		BudgetLimitUSD    *float64   `json:"budget_limit_usd"`
@@ -156,6 +159,11 @@ func (s *Server) provisionCreateKey(w http.ResponseWriter, r *http.Request) {
 			writeError(w, 500, "internal server error")
 			return
 		}
+	} else if len(body.AllowedModels) > 0 {
+		if err := s.identity.Keys().SetAllowedModelsOnTx(r.Context(), tx, issued.Record.ID, body.AllowedModels); err != nil {
+			writeError(w, 500, "internal server error")
+			return
+		}
 	}
 	limitMicros, limitTokens := int64(0), int64(0)
 	if plan != nil {
@@ -226,6 +234,56 @@ func (s *Server) provisionRevokeKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// provisionGetKeyUsage is the finance-facing usage snapshot for a single key:
+// billed tokens (post-multiplier, cache hit = 0) and budget consumption. Powers
+// the storefront admin panel without exposing the full buyer portal payload.
+func (s *Server) provisionGetKeyUsage(w http.ResponseWriter, r *http.Request) {
+	if !s.provisionGuard(w, r) {
+		return
+	}
+	id := chi.URLParam(r, "id")
+	ctx := r.Context()
+	k, err := s.identity.Get(ctx, id)
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, 404, "key not found")
+		return
+	}
+	if err != nil {
+		writeError(w, 500, "internal server error")
+		return
+	}
+	out := map[string]any{"key_id": k.ID, "name": k.Name, "disabled": k.Disabled}
+	if k.ExpiresAt != nil {
+		out["expires_at"] = k.ExpiresAt.UTC().Format(time.RFC3339)
+	}
+	budgets, err := s.budgets.ListByScope(ctx, store.ScopeAPIKey, id)
+	if err != nil {
+		writeError(w, 500, "internal server error")
+		return
+	}
+	for _, b := range budgets {
+		since := budget.PeriodStart(b.Period, time.Now())
+		costMicros, tokens, err := s.usage.SpendAndTokens(ctx, b.ScopeKind, b.ScopeID, since)
+		if err != nil {
+			writeError(w, 500, "internal server error")
+			return
+		}
+		out["billed_tokens"] = tokens
+		out["spent_usd"] = float64(costMicros) / 1_000_000
+		if b.LimitTokens > 0 {
+			out["limit_tokens"] = b.LimitTokens
+		}
+		if b.LimitMicros > 0 {
+			out["limit_usd"] = float64(b.LimitMicros) / 1_000_000
+		}
+		break // single key-level budget
+	}
+	if _, ok := out["billed_tokens"]; !ok {
+		out["billed_tokens"] = 0
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 // provisionListModels returns every model that carries a routing decision:

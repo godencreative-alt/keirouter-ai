@@ -66,6 +66,34 @@ func TestProvisioningCreatesRedactsAndRevokesKey(t *testing.T) {
 	}
 }
 
+func TestProvisioningGetsKeyUsage(t *testing.T) {
+	ctx := context.Background()
+	db, err := store.Open(ctx, config.DatabaseConfig{Driver: "sqlite", DSN: ":memory:"}, t.TempDir())
+	if err != nil { t.Fatal(err) }
+	t.Cleanup(func() { _ = db.Close() })
+	if err := db.Migrate(ctx); err != nil { t.Fatal(err) }
+	if err := db.Tenants().EnsureDefault(ctx); err != nil { t.Fatal(err) }
+	cfg := config.Default()
+	cfg.Security.ProvisionToken = "provision-secret"
+	gw := New(Deps{Config: cfg, DB: db, Identity: identity.New(db.APIKeys()), Chains: db.Chains(), Budgets: db.Budgets(), Usage: db.Usage()})
+
+	req := httptest.NewRequest(http.MethodPost, "/provision/keys", strings.NewReader(`{"name":"buyer","budget_limit_tokens":1000}`))
+	req.Header.Set("Authorization", "Bearer provision-secret")
+	res := httptest.NewRecorder()
+	gw.Handler().ServeHTTP(res, req)
+	var created map[string]any
+	if res.Code != http.StatusCreated || json.Unmarshal(res.Body.Bytes(), &created) != nil { t.Fatalf("create: %d %s", res.Code, res.Body.String()) }
+
+	req = httptest.NewRequest(http.MethodGet, "/provision/keys/"+created["id"].(string)+"/usage", nil)
+	req.Header.Set("Authorization", "Bearer provision-secret")
+	res = httptest.NewRecorder()
+	gw.Handler().ServeHTTP(res, req)
+	if res.Code != http.StatusOK { t.Fatalf("usage: %d %s", res.Code, res.Body.String()) }
+	var usage map[string]any
+	if err := json.Unmarshal(res.Body.Bytes(), &usage); err != nil { t.Fatal(err) }
+	if usage["billed_tokens"] != float64(0) || usage["limit_tokens"] != float64(1000) { t.Fatalf("usage = %v", usage) }
+}
+
 func TestProvisioningRejectsWrongToken(t *testing.T) {
 	cfg := config.Default()
 	cfg.Security.ProvisionToken = "secret"
@@ -79,9 +107,48 @@ func TestProvisioningRejectsWrongToken(t *testing.T) {
 	}
 }
 
-// Provisioning with a chain must persist ONLY the internal qualified step ids
-// on the allow-list — the bare combo name is no longer allow-listed, so a
-// buyer cannot route the whole chain by its name.
+// A buyer key may be scoped directly by explicit allowed_models (combo-style,
+// mirroring 9router's TOKEN_AI behavior) without naming a chain.
+func TestProvisioningExplicitAllowedModelsScope(t *testing.T) {
+	ctx := context.Background()
+	db, err := store.Open(ctx, config.DatabaseConfig{Driver: "sqlite", DSN: ":memory:"}, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if err := db.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Tenants().EnsureDefault(ctx); err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.Default()
+	cfg.Security.ProvisionToken = "provision-secret"
+	s := New(Deps{Config: cfg, DB: db, Identity: identity.New(db.APIKeys()),
+		Chains: db.Chains(), Budgets: db.Budgets()})
+	body := `{"name":"order-y","allowed_models":["gdn/glm-5.2","gdn/gpt-5.6-sol"]}`
+	req := httptest.NewRequest(http.MethodPost, "/provision/keys", strings.NewReader(body))
+	req.Header.Set("Authorization", "Bearer provision-secret")
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d, want 201: %s", rec.Code, rec.Body.String())
+	}
+	var resp struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	allowed, err := db.APIKeys().GetAllowedModels(ctx, resp.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(allowed) != 2 || allowed[0] != "gdn/glm-5.2" || allowed[1] != "gdn/gpt-5.6-sol" {
+		t.Fatalf("allow-list = %v, want the 2 explicit models", allowed)
+	}
+}
+
 func TestProvisioningChainScopeOmitsComboName(t *testing.T) {
 	ctx := context.Background()
 	db, err := store.Open(ctx, config.DatabaseConfig{Driver: "sqlite", DSN: ":memory:"}, t.TempDir())
